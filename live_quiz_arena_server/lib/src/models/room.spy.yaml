@@ -1,0 +1,15 @@
+class: Room
+table: room
+fields:
+  code: String
+  hostParticipantId: int?
+  hostToken: String
+  status: String
+  selectedGenre: String?
+  createdAt: DateTime
+  startedAt: DateTime?
+  endedAt: DateTime?
+indexes:
+  room_code_idx:
+    fields: code
+    unique: true

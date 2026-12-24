@@ -1,0 +1,9 @@
+room:
+  - createRoom:
+  - joinRoom:
+  - getRoomDetails:
+  - getParticipants:
+  - startRoom:
+  - endRoom:
+  - leaveRoom:
+  - watchRoom:

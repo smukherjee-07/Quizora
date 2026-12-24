@@ -1,0 +1,16 @@
+class: Participant
+table: participant
+fields:
+  roomId: int
+  displayName: String
+  sessionToken: String
+  isHost: bool
+  isConnected: bool
+  score: int
+  joinedAt: DateTime
+indexes:
+  participant_room_idx:
+    fields: roomId
+  participant_room_name_idx:
+    fields: roomId, displayName
+    unique: true

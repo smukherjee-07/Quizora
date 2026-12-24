@@ -1,0 +1,30 @@
+# Dart / Flutter / Serverpod
+.dart_tool/
+.packages
+build/
+pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
+.serverpod/
+
+# Secrets & local config
+**/config/passwords.yaml
+config/passwords.yaml
+*.env
+.env*
+*.jks
+*.keystore
+**/key.properties
+
+# Android / Gradle
+.gradle/
+**/android/**/gradlew
+**/android/**/gradlew.bat
+
+# IDEs, logs & OS
+.idea/
+.vscode/
+*.iml
+*.log
+.DS_Store
+Thumbs.db

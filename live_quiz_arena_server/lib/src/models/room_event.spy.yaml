@@ -1,0 +1,10 @@
+class: RoomEvent
+fields:
+  roomId: int
+  roomCode: String
+  eventType: String
+  participantId: int?
+  participantName: String?
+  roomStatus: String?
+  payloadJson: String?
+  timestamp: DateTime
