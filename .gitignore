@@ -2,7 +2,7 @@
 .dart_tool/
 .packages
 build/
-pubspec.lock
+live_quiz_arena_client/pubspec.lock
 .flutter-plugins
 .flutter-plugins-dependencies
 .serverpod/
@@ -18,8 +18,6 @@ config/passwords.yaml
 
 # Android / Gradle
 .gradle/
-**/android/**/gradlew
-**/android/**/gradlew.bat
 
 # IDEs, logs & OS
 .idea/
