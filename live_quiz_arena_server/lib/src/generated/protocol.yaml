@@ -1,3 +1,11 @@
+quiz:
+  - getAvailableGenres:
+  - selectGenre:
+  - startQuiz:
+  - nextQuestion:
+  - endQuiz:
+  - getActiveQuiz:
+  - getCurrentQuestion:
 room:
   - createRoom:
   - joinRoom:

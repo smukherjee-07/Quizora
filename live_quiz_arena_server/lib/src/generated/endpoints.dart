@@ -11,6 +11,7 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:serverpod/serverpod.dart' as _is;
+import '../endpoints/quiz_endpoint.dart' as _i7z0uw2a;
 import '../endpoints/room_endpoint.dart' as _io7erjyw;
 
 class Endpoints extends _is.EndpointDispatch {
@@ -22,6 +23,12 @@ class Endpoints extends _is.EndpointDispatch {
   @override
   void initializeOwnEndpoints(_is.Server server) {
     var endpoints = <String, _is.Endpoint>{
+      'quiz': _i7z0uw2a.QuizEndpoint()
+        ..initialize(
+          server,
+          'quiz',
+          null,
+        ),
       'room': _io7erjyw.RoomEndpoint()
         ..initialize(
           server,
@@ -29,6 +36,177 @@ class Endpoints extends _is.EndpointDispatch {
           null,
         ),
     };
+    connectors['quiz'] = _is.EndpointConnector(
+      name: 'quiz',
+      endpoint: endpoints['quiz']!,
+      methodConnectors: {
+        'getAvailableGenres': _is.MethodConnector(
+          name: 'getAvailableGenres',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint)
+                  .getAvailableGenres(session),
+        ),
+        'selectGenre': _is.MethodConnector(
+          name: 'selectGenre',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'hostToken': _is.ParameterDescription(
+              name: 'hostToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'genre': _is.ParameterDescription(
+              name: 'genre',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'questionCount': _is.ParameterDescription(
+              name: 'questionCount',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'timePerQuestionSeconds': _is.ParameterDescription(
+              name: 'timePerQuestionSeconds',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint).selectGenre(
+                    session,
+                    params['roomId'],
+                    params['hostToken'],
+                    params['genre'],
+                    questionCount: params['questionCount'],
+                    timePerQuestionSeconds: params['timePerQuestionSeconds'],
+                  ),
+        ),
+        'startQuiz': _is.MethodConnector(
+          name: 'startQuiz',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'hostToken': _is.ParameterDescription(
+              name: 'hostToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint).startQuiz(
+                    session,
+                    params['roomId'],
+                    params['hostToken'],
+                  ),
+        ),
+        'nextQuestion': _is.MethodConnector(
+          name: 'nextQuestion',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'hostToken': _is.ParameterDescription(
+              name: 'hostToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint).nextQuestion(
+                    session,
+                    params['roomId'],
+                    params['hostToken'],
+                  ),
+        ),
+        'endQuiz': _is.MethodConnector(
+          name: 'endQuiz',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'hostToken': _is.ParameterDescription(
+              name: 'hostToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint).endQuiz(
+                session,
+                params['roomId'],
+                params['hostToken'],
+              ),
+        ),
+        'getActiveQuiz': _is.MethodConnector(
+          name: 'getActiveQuiz',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint).getActiveQuiz(
+                    session,
+                    params['roomId'],
+                  ),
+        ),
+        'getCurrentQuestion': _is.MethodConnector(
+          name: 'getCurrentQuestion',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint)
+                  .getCurrentQuestion(
+                    session,
+                    params['roomId'],
+                  ),
+        ),
+      },
+    );
     connectors['room'] = _is.EndpointConnector(
       name: 'room',
       endpoint: endpoints['room']!,

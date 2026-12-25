@@ -1,0 +1,77 @@
+import 'package:serverpod/serverpod.dart';
+
+import '../generated/protocol.dart';
+import '../services/quiz_service.dart';
+
+/// Serverpod endpoint for quiz genre selection, lifecycle, and question flow.
+class QuizEndpoint extends Endpoint {
+  final QuizService _quizService = QuizService();
+
+  /// Returns all available quiz genres from the server question bank.
+  Future<List<String>> getAvailableGenres(Session session) async {
+    return _quizService.getAvailableGenres();
+  }
+
+  /// Selects (or updates) the quiz genre and seeds questions for [roomId]
+  /// (host only, before the quiz starts).
+  Future<Quiz> selectGenre(
+    Session session,
+    int roomId,
+    String hostToken,
+    String genre, {
+    int questionCount = QuizService.defaultQuestionCount,
+    int timePerQuestionSeconds = QuizService.defaultTimePerQuestionSeconds,
+  }) {
+    return _quizService.selectGenre(
+      session,
+      roomId,
+      hostToken,
+      genre,
+      questionCount: questionCount,
+      timePerQuestionSeconds: timePerQuestionSeconds,
+    );
+  }
+
+  /// Starts the pending quiz for [roomId] (host only) and broadcasts
+  /// `quizStarted` and the first `questionShown` event.
+  Future<Quiz> startQuiz(
+    Session session,
+    int roomId,
+    String hostToken,
+  ) {
+    return _quizService.startQuiz(session, roomId, hostToken);
+  }
+
+  /// Advances the active quiz to the next question, or ends it after the last
+  /// question (host only).
+  Future<Quiz> nextQuestion(
+    Session session,
+    int roomId,
+    String hostToken,
+  ) {
+    return _quizService.nextQuestion(session, roomId, hostToken);
+  }
+
+  /// Ends the active or pending quiz for [roomId] (host only) and broadcasts
+  /// `quizEnded`.
+  Future<Quiz> endQuiz(
+    Session session,
+    int roomId,
+    String hostToken,
+  ) {
+    return _quizService.endQuiz(session, roomId, hostToken);
+  }
+
+  /// Returns the active, pending, or most recent quiz state for [roomId].
+  Future<Quiz?> getActiveQuiz(Session session, int roomId) {
+    return _quizService.getActiveQuiz(session, roomId);
+  }
+
+  /// Returns the currently displayed question for [roomId]'s active quiz.
+  ///
+  /// Server-only fields (`correctOptionIndex`, `explanation`) are excluded by
+  /// Serverpod serialization.
+  Future<Question?> getCurrentQuestion(Session session, int roomId) {
+    return _quizService.getCurrentQuestion(session, roomId);
+  }
+}

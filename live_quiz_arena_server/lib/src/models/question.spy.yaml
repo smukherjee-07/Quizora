@@ -1,0 +1,22 @@
+class: Question
+table: question
+fields:
+  quizId: int
+  roomId: int
+  orderIndex: int
+  genre: String
+  prompt: String
+  options: List<String>
+  correctOptionIndex: int?, scope=serverOnly
+  explanation: String?, scope=serverOnly
+  timeLimitSeconds: int
+  points: int
+  source: String
+  shownAt: DateTime?
+  endedAt: DateTime?
+indexes:
+  question_quiz_order_idx:
+    fields: quizId, orderIndex
+    unique: true
+  question_room_idx:
+    fields: roomId

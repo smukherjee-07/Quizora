@@ -1,0 +1,20 @@
+class: Quiz
+table: quiz
+fields:
+  roomId: int
+  genre: String
+  status: String
+  totalQuestions: int
+  currentQuestionIndex: int
+  currentQuestionId: int?
+  timePerQuestionSeconds: int
+  questionStartedAt: DateTime?
+  questionEndsAt: DateTime?
+  createdAt: DateTime
+  startedAt: DateTime?
+  endedAt: DateTime?
+indexes:
+  quiz_room_idx:
+    fields: roomId
+  quiz_room_status_idx:
+    fields: roomId, status
