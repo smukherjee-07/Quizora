@@ -304,9 +304,9 @@ Deploying to your own project? Change the project ID and that API address. Cloud
 
 | Role | Area |
 | :-- | :-- |
-| **Person 1** | Rooms, lobby, core infrastructure |
-| **Person 2** | Quiz management and question flow |
-| **Person 3** | Answers, scoring, leaderboard |
+| **Soumallaya Mukherjee** | Rooms, lobby, core infrastructure |
+| **Achyut Roy** | Quiz management and question flow |
+| **Satyam Singh** | Answers, scoring, leaderboard |
 
 Branches and file ownership are in [Team Responsibilities](docs/team_responsibilities.md).
 
