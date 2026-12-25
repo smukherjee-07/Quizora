@@ -14,11 +14,111 @@ import 'dart:async' as _ida;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:live_quiz_arena_client/src/protocol/participant.dart'
     as _i3ey4dse;
+import 'package:live_quiz_arena_client/src/protocol/question.dart' as _i1oglsv7;
+import 'package:live_quiz_arena_client/src/protocol/quiz.dart' as _idf0805y;
 import 'package:live_quiz_arena_client/src/protocol/room.dart' as _ixejo5lm;
 import 'package:live_quiz_arena_client/src/protocol/room_event.dart'
     as _idoxnwsy;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'protocol.dart' as _il2as5qe;
+
+/// Serverpod endpoint for quiz genre selection, lifecycle, and question flow.
+/// {@category Endpoint}
+class EndpointQuiz extends _isc.EndpointRef {
+  EndpointQuiz(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'quiz';
+
+  /// Returns all available quiz genres from the server question bank.
+  _ida.Future<List<String>> getAvailableGenres() =>
+      caller.callServerEndpoint<List<String>>(
+        'quiz',
+        'getAvailableGenres',
+        {},
+      );
+
+  /// Selects (or updates) the quiz genre and seeds questions for [roomId]
+  /// (host only, before the quiz starts).
+  _ida.Future<_idf0805y.Quiz> selectGenre(
+    int roomId,
+    String hostToken,
+    String genre, {
+    required int questionCount,
+    required int timePerQuestionSeconds,
+  }) => caller.callServerEndpoint<_idf0805y.Quiz>(
+    'quiz',
+    'selectGenre',
+    {
+      'roomId': roomId,
+      'hostToken': hostToken,
+      'genre': genre,
+      'questionCount': questionCount,
+      'timePerQuestionSeconds': timePerQuestionSeconds,
+    },
+  );
+
+  /// Starts the pending quiz for [roomId] (host only) and broadcasts
+  /// `quizStarted` and the first `questionShown` event.
+  _ida.Future<_idf0805y.Quiz> startQuiz(
+    int roomId,
+    String hostToken,
+  ) => caller.callServerEndpoint<_idf0805y.Quiz>(
+    'quiz',
+    'startQuiz',
+    {
+      'roomId': roomId,
+      'hostToken': hostToken,
+    },
+  );
+
+  /// Advances the active quiz to the next question, or ends it after the last
+  /// question (host only).
+  _ida.Future<_idf0805y.Quiz> nextQuestion(
+    int roomId,
+    String hostToken,
+  ) => caller.callServerEndpoint<_idf0805y.Quiz>(
+    'quiz',
+    'nextQuestion',
+    {
+      'roomId': roomId,
+      'hostToken': hostToken,
+    },
+  );
+
+  /// Ends the active or pending quiz for [roomId] (host only) and broadcasts
+  /// `quizEnded`.
+  _ida.Future<_idf0805y.Quiz> endQuiz(
+    int roomId,
+    String hostToken,
+  ) => caller.callServerEndpoint<_idf0805y.Quiz>(
+    'quiz',
+    'endQuiz',
+    {
+      'roomId': roomId,
+      'hostToken': hostToken,
+    },
+  );
+
+  /// Returns the active, pending, or most recent quiz state for [roomId].
+  _ida.Future<_idf0805y.Quiz?> getActiveQuiz(int roomId) =>
+      caller.callServerEndpoint<_idf0805y.Quiz?>(
+        'quiz',
+        'getActiveQuiz',
+        {'roomId': roomId},
+      );
+
+  /// Returns the currently displayed question for [roomId]'s active quiz.
+  ///
+  /// Server-only fields (`correctOptionIndex`, `explanation`) are excluded by
+  /// Serverpod serialization.
+  _ida.Future<_i1oglsv7.Question?> getCurrentQuestion(int roomId) =>
+      caller.callServerEndpoint<_i1oglsv7.Question?>(
+        'quiz',
+        'getCurrentQuestion',
+        {'roomId': roomId},
+      );
+}
 
 /// Serverpod endpoint for room creation, joining, lifecycle, and lobby streaming.
 /// {@category Endpoint}
@@ -155,10 +255,15 @@ class Client extends _isc.ServerpodClientShared {
          httpClientOverride: httpClientOverride,
        );
 
+  late final EndpointQuiz quiz = EndpointQuiz(this);
+
   late final EndpointRoom room = EndpointRoom(this);
 
   @override
-  Map<String, _isc.EndpointRef> get endpointRefLookup => {'room': room};
+  Map<String, _isc.EndpointRef> get endpointRefLookup => {
+    'quiz': quiz,
+    'room': room,
+  };
 
   @override
   Map<String, _isc.ModuleEndpointCaller> get moduleLookup => {};

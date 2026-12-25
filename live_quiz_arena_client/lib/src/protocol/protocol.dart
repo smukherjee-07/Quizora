@@ -15,9 +15,13 @@ import 'package:live_quiz_arena_client/src/protocol/participant.dart'
     as _i3ey4dse;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'participant.dart' as _ih83ei55;
+import 'question.dart' as _in6mynjk;
+import 'quiz.dart' as _i06qty47;
 import 'room.dart' as _ieflxecy;
 import 'room_event.dart' as _iruib8ha;
 export 'participant.dart';
+export 'question.dart';
+export 'quiz.dart';
 export 'room.dart';
 export 'room_event.dart';
 export 'client.dart';
@@ -36,16 +40,24 @@ class Protocol extends _isc.SerializationManager
         this,
         types: const [
           _isc.getType<_ih83ei55.Participant>,
+          _isc.getType<_in6mynjk.Question>,
+          _isc.getType<_i06qty47.Quiz>,
           _isc.getType<_ieflxecy.Room>,
           _isc.getType<_iruib8ha.RoomEvent>,
           _isc.getType<_ih83ei55.Participant?>,
+          _isc.getType<_in6mynjk.Question?>,
+          _isc.getType<_i06qty47.Quiz?>,
           _isc.getType<_ieflxecy.Room?>,
           _isc.getType<_iruib8ha.RoomEvent?>,
+          _isc.getType<List<String>>,
+          _isc.getType<List<String>>,
           _isc.getType<List<_i3ey4dse.Participant>>,
         ],
         modules: const [],
         classNames: const [
           'Participant',
+          'Question',
+          'Quiz',
           'Room',
           'RoomEvent',
         ],
@@ -78,6 +90,12 @@ class Protocol extends _isc.SerializationManager
     if (t == _ih83ei55.Participant) {
       return _ih83ei55.Participant.fromJson(data) as T;
     }
+    if (t == _in6mynjk.Question) {
+      return _in6mynjk.Question.fromJson(data) as T;
+    }
+    if (t == _i06qty47.Quiz) {
+      return _i06qty47.Quiz.fromJson(data) as T;
+    }
     if (t == _ieflxecy.Room) {
       return _ieflxecy.Room.fromJson(data) as T;
     }
@@ -87,11 +105,23 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_ih83ei55.Participant?>()) {
       return (data != null ? _ih83ei55.Participant.fromJson(data) : null) as T;
     }
+    if (t == _isc.getType<_in6mynjk.Question?>()) {
+      return (data != null ? _in6mynjk.Question.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_i06qty47.Quiz?>()) {
+      return (data != null ? _i06qty47.Quiz.fromJson(data) : null) as T;
+    }
     if (t == _isc.getType<_ieflxecy.Room?>()) {
       return (data != null ? _ieflxecy.Room.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_iruib8ha.RoomEvent?>()) {
       return (data != null ? _iruib8ha.RoomEvent.fromJson(data) : null) as T;
+    }
+    if (t == List<String>) {
+      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
+    if (t == List<String>) {
+      return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
     if (t == List<_i3ey4dse.Participant>) {
       return (data as List)
@@ -105,6 +135,8 @@ class Protocol extends _isc.SerializationManager
   static String? getClassNameForType(Type type) {
     return switch (type) {
       _ih83ei55.Participant => 'Participant',
+      _in6mynjk.Question => 'Question',
+      _i06qty47.Quiz => 'Quiz',
       _ieflxecy.Room => 'Room',
       _iruib8ha.RoomEvent => 'RoomEvent',
       _ => null,
@@ -126,6 +158,10 @@ class Protocol extends _isc.SerializationManager
     switch (data) {
       case _ih83ei55.Participant():
         return 'Participant';
+      case _in6mynjk.Question():
+        return 'Question';
+      case _i06qty47.Quiz():
+        return 'Quiz';
       case _ieflxecy.Room():
         return 'Room';
       case _iruib8ha.RoomEvent():
@@ -142,6 +178,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'Participant') {
       return deserialize<_ih83ei55.Participant>(data['data']);
+    }
+    if (dataClassName == 'Question') {
+      return deserialize<_in6mynjk.Question>(data['data']);
+    }
+    if (dataClassName == 'Quiz') {
+      return deserialize<_i06qty47.Quiz>(data['data']);
     }
     if (dataClassName == 'Room') {
       return deserialize<_ieflxecy.Room>(data['data']);

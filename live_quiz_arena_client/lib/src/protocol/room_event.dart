@@ -21,6 +21,12 @@ abstract class RoomEvent
     this.participantId,
     this.participantName,
     this.roomStatus,
+    this.quizId,
+    this.questionId,
+    this.questionIndex,
+    this.totalQuestions,
+    this.genre,
+    this.questionEndsAt,
     this.payloadJson,
     required this.timestamp,
   });
@@ -32,6 +38,12 @@ abstract class RoomEvent
     int? participantId,
     String? participantName,
     String? roomStatus,
+    int? quizId,
+    int? questionId,
+    int? questionIndex,
+    int? totalQuestions,
+    String? genre,
+    DateTime? questionEndsAt,
     String? payloadJson,
     required DateTime timestamp,
   }) = _RoomEventImpl;
@@ -44,6 +56,16 @@ abstract class RoomEvent
       participantId: jsonSerialization['participantId'] as int?,
       participantName: jsonSerialization['participantName'] as String?,
       roomStatus: jsonSerialization['roomStatus'] as String?,
+      quizId: jsonSerialization['quizId'] as int?,
+      questionId: jsonSerialization['questionId'] as int?,
+      questionIndex: jsonSerialization['questionIndex'] as int?,
+      totalQuestions: jsonSerialization['totalQuestions'] as int?,
+      genre: jsonSerialization['genre'] as String?,
+      questionEndsAt: jsonSerialization['questionEndsAt'] == null
+          ? null
+          : _isc.DateTimeJsonExtension.fromJson(
+              jsonSerialization['questionEndsAt'],
+            ),
       payloadJson: jsonSerialization['payloadJson'] as String?,
       timestamp: _isc.DateTimeJsonExtension.fromJson(
         jsonSerialization['timestamp'],
@@ -63,6 +85,18 @@ abstract class RoomEvent
 
   String? roomStatus;
 
+  int? quizId;
+
+  int? questionId;
+
+  int? questionIndex;
+
+  int? totalQuestions;
+
+  String? genre;
+
+  DateTime? questionEndsAt;
+
   String? payloadJson;
 
   DateTime timestamp;
@@ -77,6 +111,12 @@ abstract class RoomEvent
     int? participantId,
     String? participantName,
     String? roomStatus,
+    int? quizId,
+    int? questionId,
+    int? questionIndex,
+    int? totalQuestions,
+    String? genre,
+    DateTime? questionEndsAt = const _isc.$UndefinedDateTime(),
     String? payloadJson,
     DateTime? timestamp,
   });
@@ -90,6 +130,12 @@ abstract class RoomEvent
       if (participantId != null) 'participantId': participantId,
       if (participantName != null) 'participantName': participantName,
       if (roomStatus != null) 'roomStatus': roomStatus,
+      if (quizId != null) 'quizId': quizId,
+      if (questionId != null) 'questionId': questionId,
+      if (questionIndex != null) 'questionIndex': questionIndex,
+      if (totalQuestions != null) 'totalQuestions': totalQuestions,
+      if (genre != null) 'genre': genre,
+      if (questionEndsAt != null) 'questionEndsAt': questionEndsAt?.toJson(),
       if (payloadJson != null) 'payloadJson': payloadJson,
       'timestamp': timestamp.toJson(),
     };
@@ -105,6 +151,12 @@ abstract class RoomEvent
       if (participantId != null) 'participantId': participantId,
       if (participantName != null) 'participantName': participantName,
       if (roomStatus != null) 'roomStatus': roomStatus,
+      if (quizId != null) 'quizId': quizId,
+      if (questionId != null) 'questionId': questionId,
+      if (questionIndex != null) 'questionIndex': questionIndex,
+      if (totalQuestions != null) 'totalQuestions': totalQuestions,
+      if (genre != null) 'genre': genre,
+      if (questionEndsAt != null) 'questionEndsAt': questionEndsAt?.toJson(),
       if (payloadJson != null) 'payloadJson': payloadJson,
       'timestamp': timestamp.toJson(),
     };
@@ -126,6 +178,12 @@ class _RoomEventImpl extends RoomEvent {
     int? participantId,
     String? participantName,
     String? roomStatus,
+    int? quizId,
+    int? questionId,
+    int? questionIndex,
+    int? totalQuestions,
+    String? genre,
+    DateTime? questionEndsAt,
     String? payloadJson,
     required DateTime timestamp,
   }) : super._(
@@ -135,6 +193,12 @@ class _RoomEventImpl extends RoomEvent {
          participantId: participantId,
          participantName: participantName,
          roomStatus: roomStatus,
+         quizId: quizId,
+         questionId: questionId,
+         questionIndex: questionIndex,
+         totalQuestions: totalQuestions,
+         genre: genre,
+         questionEndsAt: questionEndsAt,
          payloadJson: payloadJson,
          timestamp: timestamp,
        );
@@ -150,6 +214,12 @@ class _RoomEventImpl extends RoomEvent {
     Object? participantId = _Undefined,
     Object? participantName = _Undefined,
     Object? roomStatus = _Undefined,
+    Object? quizId = _Undefined,
+    Object? questionId = _Undefined,
+    Object? questionIndex = _Undefined,
+    Object? totalQuestions = _Undefined,
+    Object? genre = _Undefined,
+    DateTime? questionEndsAt = const _isc.$UndefinedDateTime(),
     Object? payloadJson = _Undefined,
     DateTime? timestamp,
   }) {
@@ -162,6 +232,16 @@ class _RoomEventImpl extends RoomEvent {
           ? participantName
           : this.participantName,
       roomStatus: roomStatus is String? ? roomStatus : this.roomStatus,
+      quizId: quizId is int? ? quizId : this.quizId,
+      questionId: questionId is int? ? questionId : this.questionId,
+      questionIndex: questionIndex is int? ? questionIndex : this.questionIndex,
+      totalQuestions: totalQuestions is int?
+          ? totalQuestions
+          : this.totalQuestions,
+      genre: genre is String? ? genre : this.genre,
+      questionEndsAt: questionEndsAt is _isc.UndefinedSentinel
+          ? this.questionEndsAt
+          : questionEndsAt,
       payloadJson: payloadJson is String? ? payloadJson : this.payloadJson,
       timestamp: timestamp ?? this.timestamp,
     );

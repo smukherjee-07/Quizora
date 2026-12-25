@@ -1,0 +1,605 @@
+import 'dart:convert';
+
+import 'package:serverpod/serverpod.dart';
+
+import '../generated/protocol.dart';
+import 'question_bank.dart';
+import 'room_service.dart';
+
+/// Business logic for quiz genre selection, question progression, timers,
+/// host authorization, and quiz lifecycle streaming events.
+///
+/// Reuses [RoomService.channelForRoom] and status constants without editing
+/// Person 1's room files.
+class QuizService {
+  static const String statusPending = 'pending';
+  static const String statusInProgress = 'inProgress';
+  static const String statusEnded = 'ended';
+
+  static const String eventQuizStarted = 'quizStarted';
+  static const String eventQuestionShown = 'questionShown';
+  static const String eventQuizEnded = 'quizEnded';
+
+  static const int defaultQuestionCount = 5;
+  static const int defaultTimePerQuestionSeconds = 20;
+  static const int minTimePerQuestionSeconds = 5;
+  static const int maxTimePerQuestionSeconds = 120;
+
+  /// Returns the supported quiz genres.
+  List<String> getAvailableGenres() => QuestionBank.availableGenres;
+
+  /// Verifies that [roomId] exists and [hostToken] matches the room's secret.
+  Future<Room> _requireHost(
+    Session session,
+    int roomId,
+    String hostToken, {
+    Transaction? transaction,
+  }) async {
+    final room = await Room.db.findById(
+      session,
+      roomId,
+      transaction: transaction,
+    );
+    if (room == null) {
+      throw ArgumentError('Room not found.');
+    }
+    if (hostToken.isEmpty || room.hostToken != hostToken) {
+      throw StateError('Only the room host can manage the quiz.');
+    }
+    return room;
+  }
+
+  /// Selects or updates the quiz genre for a room before the quiz begins.
+  ///
+  /// Creates (or replaces) the room's pending [Quiz] and seeds its [Question]
+  /// rows inside a single database transaction. Updates `room.selectedGenre`
+  /// as reserved for P2 in `docs/database_schema.md`.
+  Future<Quiz> selectGenre(
+    Session session,
+    int roomId,
+    String hostToken,
+    String genre, {
+    int questionCount = defaultQuestionCount,
+    int timePerQuestionSeconds = defaultTimePerQuestionSeconds,
+  }) async {
+    final normalizedGenre = QuestionBank.normalizeGenre(genre);
+    if (!QuestionBank.hasGenre(normalizedGenre)) {
+      throw ArgumentError(
+        'Unknown genre "$genre". Available genres: ${QuestionBank.availableGenres.join(', ')}.',
+      );
+    }
+    if (timePerQuestionSeconds < minTimePerQuestionSeconds ||
+        timePerQuestionSeconds > maxTimePerQuestionSeconds) {
+      throw ArgumentError(
+        'Time per question must be between $minTimePerQuestionSeconds and $maxTimePerQuestionSeconds seconds.',
+      );
+    }
+
+    final templates = QuestionBank.getQuestionsForGenre(
+      normalizedGenre,
+      limit: questionCount,
+    );
+    final now = DateTime.now().toUtc();
+
+    return session.db.transaction((transaction) async {
+      final room = await _requireHost(
+        session,
+        roomId,
+        hostToken,
+        transaction: transaction,
+      );
+      if (room.status == RoomService.statusEnded) {
+        throw StateError('Cannot select a genre for an ended room.');
+      }
+
+      final activeQuiz = await Quiz.db.findFirstRow(
+        session,
+        where: (q) =>
+            q.roomId.equals(roomId) & q.status.equals(statusInProgress),
+        transaction: transaction,
+      );
+      if (activeQuiz != null) {
+        throw StateError('Cannot change genre while a quiz is in progress.');
+      }
+
+      final existingPending = await Quiz.db.findFirstRow(
+        session,
+        where: (q) => q.roomId.equals(roomId) & q.status.equals(statusPending),
+        orderBy: (q) => q.createdAt.desc(),
+        transaction: transaction,
+      );
+
+      final Quiz quiz;
+      if (existingPending != null) {
+        await Question.db.deleteWhere(
+          session,
+          where: (q) => q.quizId.equals(existingPending.id!),
+          transaction: transaction,
+        );
+        quiz = await Quiz.db.updateRow(
+          session,
+          existingPending.copyWith(
+            genre: normalizedGenre,
+            totalQuestions: templates.length,
+            currentQuestionIndex: -1,
+            currentQuestionId: null,
+            timePerQuestionSeconds: timePerQuestionSeconds,
+            questionStartedAt: null,
+            questionEndsAt: null,
+          ),
+          transaction: transaction,
+        );
+      } else {
+        quiz = await Quiz.db.insertRow(
+          session,
+          Quiz(
+            roomId: roomId,
+            genre: normalizedGenre,
+            status: statusPending,
+            totalQuestions: templates.length,
+            currentQuestionIndex: -1,
+            currentQuestionId: null,
+            timePerQuestionSeconds: timePerQuestionSeconds,
+            questionStartedAt: null,
+            questionEndsAt: null,
+            createdAt: now,
+            startedAt: null,
+            endedAt: null,
+          ),
+          transaction: transaction,
+        );
+      }
+
+      for (var i = 0; i < templates.length; i++) {
+        final tpl = templates[i];
+        await Question.db.insertRow(
+          session,
+          Question(
+            quizId: quiz.id!,
+            roomId: roomId,
+            orderIndex: i,
+            genre: tpl.genre,
+            prompt: tpl.prompt,
+            options: tpl.options,
+            correctOptionIndex: tpl.correctOptionIndex,
+            explanation: tpl.explanation,
+            timeLimitSeconds: timePerQuestionSeconds,
+            points: tpl.points,
+            source: tpl.source,
+            shownAt: null,
+            endedAt: null,
+          ),
+          transaction: transaction,
+        );
+      }
+
+      await Room.db.updateRow(
+        session,
+        room.copyWith(selectedGenre: normalizedGenre),
+        transaction: transaction,
+      );
+
+      return quiz;
+    });
+  }
+
+  /// Starts the pending quiz for [roomId], reveals question 0, persists UTC
+  /// timer bounds, and broadcasts `quizStarted` followed by `questionShown`.
+  Future<Quiz> startQuiz(
+    Session session,
+    int roomId,
+    String hostToken,
+  ) async {
+    final now = DateTime.now().toUtc();
+
+    final result = await session.db.transaction((transaction) async {
+      final room = await _requireHost(
+        session,
+        roomId,
+        hostToken,
+        transaction: transaction,
+      );
+      if (room.status == RoomService.statusEnded) {
+        throw StateError('Cannot start a quiz in an ended room.');
+      }
+
+      final activeQuiz = await Quiz.db.findFirstRow(
+        session,
+        where: (q) =>
+            q.roomId.equals(roomId) & q.status.equals(statusInProgress),
+        transaction: transaction,
+      );
+      if (activeQuiz != null) {
+        throw StateError('A quiz is already in progress for this room.');
+      }
+
+      final pendingQuiz = await Quiz.db.findFirstRow(
+        session,
+        where: (q) => q.roomId.equals(roomId) & q.status.equals(statusPending),
+        orderBy: (q) => q.createdAt.desc(),
+        transaction: transaction,
+      );
+      if (pendingQuiz == null) {
+        throw StateError('Select a genre before starting the quiz.');
+      }
+
+      final firstQuestion = await Question.db.findFirstRow(
+        session,
+        where: (q) =>
+            q.quizId.equals(pendingQuiz.id!) & q.orderIndex.equals(0),
+        transaction: transaction,
+      );
+      if (firstQuestion == null) {
+        throw StateError('Quiz has no questions configured.');
+      }
+
+      final endsAt = now.add(Duration(seconds: firstQuestion.timeLimitSeconds));
+
+      final updatedRoom = await Room.db.updateRow(
+        session,
+        room.copyWith(
+          status: RoomService.statusInProgress,
+          startedAt: room.startedAt ?? now,
+        ),
+        transaction: transaction,
+      );
+
+      final updatedQuestion = await Question.db.updateRow(
+        session,
+        firstQuestion.copyWith(shownAt: now, endedAt: null),
+        transaction: transaction,
+      );
+
+      final updatedQuiz = await Quiz.db.updateRow(
+        session,
+        pendingQuiz.copyWith(
+          status: statusInProgress,
+          currentQuestionIndex: 0,
+          currentQuestionId: updatedQuestion.id,
+          questionStartedAt: now,
+          questionEndsAt: endsAt,
+          startedAt: now,
+        ),
+        transaction: transaction,
+      );
+
+      return (room: updatedRoom, quiz: updatedQuiz, question: updatedQuestion);
+    });
+
+    await _broadcastEvent(
+      session,
+      RoomEvent(
+        roomId: result.room.id!,
+        roomCode: result.room.code,
+        eventType: eventQuizStarted,
+        roomStatus: result.room.status,
+        quizId: result.quiz.id,
+        totalQuestions: result.quiz.totalQuestions,
+        genre: result.quiz.genre,
+        timestamp: now,
+      ),
+    );
+
+    await _broadcastEvent(
+      session,
+      _buildQuestionShownEvent(
+        room: result.room,
+        quiz: result.quiz,
+        question: result.question,
+        timestamp: now,
+      ),
+    );
+
+    return result.quiz;
+  }
+
+  /// Advances the active quiz to the next question, or ends the quiz if the
+  /// final question has been completed.
+  Future<Quiz> nextQuestion(
+    Session session,
+    int roomId,
+    String hostToken,
+  ) async {
+    final now = DateTime.now().toUtc();
+
+    final result = await session.db.transaction((transaction) async {
+      final room = await _requireHost(
+        session,
+        roomId,
+        hostToken,
+        transaction: transaction,
+      );
+
+      final quiz = await Quiz.db.findFirstRow(
+        session,
+        where: (q) =>
+            q.roomId.equals(roomId) & q.status.equals(statusInProgress),
+        transaction: transaction,
+      );
+      if (quiz == null) {
+        throw StateError('No quiz is currently in progress for this room.');
+      }
+
+      if (quiz.currentQuestionId != null) {
+        final previous = await Question.db.findById(
+          session,
+          quiz.currentQuestionId!,
+          transaction: transaction,
+        );
+        if (previous != null && previous.endedAt == null) {
+          await Question.db.updateRow(
+            session,
+            previous.copyWith(endedAt: now),
+            transaction: transaction,
+          );
+        }
+      }
+
+      final nextIndex = quiz.currentQuestionIndex + 1;
+      if (nextIndex >= quiz.totalQuestions) {
+        final endedQuiz = await Quiz.db.updateRow(
+          session,
+          quiz.copyWith(
+            status: statusEnded,
+            questionStartedAt: null,
+            questionEndsAt: null,
+            endedAt: now,
+          ),
+          transaction: transaction,
+        );
+        final endedRoom = await Room.db.updateRow(
+          session,
+          room.copyWith(
+            status: RoomService.statusEnded,
+            endedAt: room.endedAt ?? now,
+          ),
+          transaction: transaction,
+        );
+        return (
+          room: endedRoom,
+          quiz: endedQuiz,
+          question: null as Question?,
+          ended: true,
+        );
+      }
+
+      final next = await Question.db.findFirstRow(
+        session,
+        where: (q) =>
+            q.quizId.equals(quiz.id!) & q.orderIndex.equals(nextIndex),
+        transaction: transaction,
+      );
+      if (next == null) {
+        throw StateError('Question at index $nextIndex is missing.');
+      }
+
+      final endsAt = now.add(Duration(seconds: next.timeLimitSeconds));
+      final updatedQuestion = await Question.db.updateRow(
+        session,
+        next.copyWith(shownAt: now, endedAt: null),
+        transaction: transaction,
+      );
+
+      final updatedQuiz = await Quiz.db.updateRow(
+        session,
+        quiz.copyWith(
+          currentQuestionIndex: nextIndex,
+          currentQuestionId: updatedQuestion.id,
+          questionStartedAt: now,
+          questionEndsAt: endsAt,
+        ),
+        transaction: transaction,
+      );
+
+      return (
+        room: room,
+        quiz: updatedQuiz,
+        question: updatedQuestion,
+        ended: false,
+      );
+    });
+
+    if (result.ended) {
+      await _broadcastEvent(
+        session,
+        RoomEvent(
+          roomId: result.room.id!,
+          roomCode: result.room.code,
+          eventType: eventQuizEnded,
+          roomStatus: result.room.status,
+          quizId: result.quiz.id,
+          questionIndex: result.quiz.currentQuestionIndex,
+          totalQuestions: result.quiz.totalQuestions,
+          genre: result.quiz.genre,
+          timestamp: now,
+        ),
+      );
+    } else {
+      await _broadcastEvent(
+        session,
+        _buildQuestionShownEvent(
+          room: result.room,
+          quiz: result.quiz,
+          question: result.question!,
+          timestamp: now,
+        ),
+      );
+    }
+
+    return result.quiz;
+  }
+
+  /// Ends the active or pending quiz for [roomId] (idempotent if already ended)
+  /// and broadcasts `quizEnded`.
+  Future<Quiz> endQuiz(
+    Session session,
+    int roomId,
+    String hostToken,
+  ) async {
+    final now = DateTime.now().toUtc();
+
+    final result = await session.db.transaction((transaction) async {
+      final room = await _requireHost(
+        session,
+        roomId,
+        hostToken,
+        transaction: transaction,
+      );
+
+      final quiz = await Quiz.db.findFirstRow(
+        session,
+        where: (q) => q.roomId.equals(roomId),
+        orderBy: (q) => q.createdAt.desc(),
+        transaction: transaction,
+      );
+      if (quiz == null) {
+        throw StateError('No quiz exists for this room.');
+      }
+
+      if (quiz.status == statusEnded) {
+        return (room: room, quiz: quiz, alreadyEnded: true);
+      }
+
+      if (quiz.currentQuestionId != null) {
+        final current = await Question.db.findById(
+          session,
+          quiz.currentQuestionId!,
+          transaction: transaction,
+        );
+        if (current != null && current.endedAt == null) {
+          await Question.db.updateRow(
+            session,
+            current.copyWith(endedAt: now),
+            transaction: transaction,
+          );
+        }
+      }
+
+      final endedQuiz = await Quiz.db.updateRow(
+        session,
+        quiz.copyWith(
+          status: statusEnded,
+          questionStartedAt: null,
+          questionEndsAt: null,
+          endedAt: now,
+        ),
+        transaction: transaction,
+      );
+
+      final endedRoom = await Room.db.updateRow(
+        session,
+        room.copyWith(
+          status: RoomService.statusEnded,
+          endedAt: room.endedAt ?? now,
+        ),
+        transaction: transaction,
+      );
+
+      return (room: endedRoom, quiz: endedQuiz, alreadyEnded: false);
+    });
+
+    if (!result.alreadyEnded) {
+      await _broadcastEvent(
+        session,
+        RoomEvent(
+          roomId: result.room.id!,
+          roomCode: result.room.code,
+          eventType: eventQuizEnded,
+          roomStatus: result.room.status,
+          quizId: result.quiz.id,
+          questionIndex: result.quiz.currentQuestionIndex,
+          totalQuestions: result.quiz.totalQuestions,
+          genre: result.quiz.genre,
+          timestamp: now,
+        ),
+      );
+    }
+
+    return result.quiz;
+  }
+
+  /// Retrieves the active (`inProgress`), else `pending`, else most recent
+  /// quiz for [roomId] so reconnecting clients can recover state from Postgres.
+  Future<Quiz?> getActiveQuiz(Session session, int roomId) async {
+    final inProgress = await Quiz.db.findFirstRow(
+      session,
+      where: (q) => q.roomId.equals(roomId) & q.status.equals(statusInProgress),
+    );
+    if (inProgress != null) return inProgress;
+
+    final pending = await Quiz.db.findFirstRow(
+      session,
+      where: (q) => q.roomId.equals(roomId) & q.status.equals(statusPending),
+      orderBy: (q) => q.createdAt.desc(),
+    );
+    if (pending != null) return pending;
+
+    return Quiz.db.findFirstRow(
+      session,
+      where: (q) => q.roomId.equals(roomId),
+      orderBy: (q) => q.createdAt.desc(),
+    );
+  }
+
+  /// Retrieves the currently shown [Question] for an `inProgress` quiz.
+  ///
+  /// `correctOptionIndex` and `explanation` are marked `scope=serverOnly` in
+  /// `question.spy.yaml`, so they are never serialized to clients.
+  Future<Question?> getCurrentQuestion(Session session, int roomId) async {
+    final quiz = await Quiz.db.findFirstRow(
+      session,
+      where: (q) => q.roomId.equals(roomId) & q.status.equals(statusInProgress),
+    );
+    final questionId = quiz?.currentQuestionId;
+    if (questionId == null) return null;
+
+    return Question.db.findById(session, questionId);
+  }
+
+  /// Server-only helper for Person 3's scoring engine to read all questions
+  /// (including `correctOptionIndex`) for a quiz.
+  Future<List<Question>> getQuestionsForQuiz(Session session, int quizId) {
+    return Question.db.find(
+      session,
+      where: (q) => q.quizId.equals(quizId),
+      orderBy: (q) => q.orderIndex,
+    );
+  }
+
+  RoomEvent _buildQuestionShownEvent({
+    required Room room,
+    required Quiz quiz,
+    required Question question,
+    required DateTime timestamp,
+  }) {
+    // Public payload only: never include correctOptionIndex or explanation.
+    final payload = jsonEncode({
+      'prompt': question.prompt,
+      'options': question.options,
+      'timeLimitSeconds': question.timeLimitSeconds,
+      'points': question.points,
+    });
+
+    return RoomEvent(
+      roomId: room.id!,
+      roomCode: room.code,
+      eventType: eventQuestionShown,
+      roomStatus: room.status,
+      quizId: quiz.id,
+      questionId: question.id,
+      questionIndex: question.orderIndex,
+      totalQuestions: quiz.totalQuestions,
+      genre: quiz.genre,
+      questionEndsAt: quiz.questionEndsAt,
+      payloadJson: payload,
+      timestamp: timestamp,
+    );
+  }
+
+  Future<void> _broadcastEvent(Session session, RoomEvent event) async {
+    await session.messages.postMessage(
+      RoomService.channelForRoom(event.roomId),
+      event,
+    );
+  }
+}

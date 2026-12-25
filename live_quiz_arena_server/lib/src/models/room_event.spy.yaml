@@ -6,5 +6,11 @@ fields:
   participantId: int?
   participantName: String?
   roomStatus: String?
+  quizId: int?
+  questionId: int?
+  questionIndex: int?
+  totalQuestions: int?
+  genre: String?
+  questionEndsAt: DateTime?
   payloadJson: String?
   timestamp: DateTime
