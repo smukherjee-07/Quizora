@@ -7,18 +7,19 @@ import '../../providers/room_provider.dart';
 
 /// Genre selection screen for Person 2's quiz flow.
 ///
-/// Hosts pick a genre, question count, and timer duration, save it to the
-/// server, and start the quiz. Players see a read-only waiting view.
+/// Hosts pick and save a genre, question count, and timer duration while the
+/// room remains in `waiting` status, then return to the lobby to start the
+/// quiz. Players see a read-only waiting view.
 class GenreSelectionScreen extends ConsumerStatefulWidget {
   const GenreSelectionScreen({
     super.key,
     required this.roomCode,
-    this.onQuizStarted,
+    this.onGenreSaved,
     this.onBackToLobby,
   });
 
   final String roomCode;
-  final VoidCallback? onQuizStarted;
+  final VoidCallback? onGenreSaved;
   final VoidCallback? onBackToLobby;
 
   @override
@@ -169,6 +170,9 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
     }
 
     final activeQuiz = quizState.quiz;
+    final roomStatus = ref.watch(roomProvider).room?.status ?? 'waiting';
+    final canEditGenre =
+        isHost && roomStatus == 'waiting' && !quizState.isQuizInProgress;
     final selectedGenre = quizState.selectedGenre ?? activeQuiz?.genre;
 
     return ListView(
@@ -223,7 +227,9 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                     child: Text(
                       activeQuiz.status == 'inProgress'
                           ? 'Quiz in progress: ${_formatGenreTitle(activeQuiz.genre)}'
-                          : 'Ready: ${_formatGenreTitle(activeQuiz.genre)} • '
+                          : activeQuiz.status == 'ended'
+                          ? 'Quiz ended: ${_formatGenreTitle(activeQuiz.genre)}'
+                          : 'Saved: ${_formatGenreTitle(activeQuiz.genre)} • '
                                 '${activeQuiz.totalQuestions} questions • '
                                 '${activeQuiz.timePerQuestionSeconds}s each',
                       style: textTheme.bodyMedium?.copyWith(
@@ -245,8 +251,10 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
         const SizedBox(height: 4),
         Text(
           isHost
-              ? 'Save your selection, then start the quiz for everyone in the room.'
-              : 'Waiting for the host to pick a genre and start the quiz.',
+              ? (canEditGenre
+                    ? 'Choose a genre and settings, then return to the lobby to start the quiz.'
+                    : 'Quiz genre can only be changed while the room is waiting.')
+              : 'Waiting for the host to pick a genre and start the quiz from the lobby.',
           style: textTheme.bodyMedium?.copyWith(
             color: colorScheme.onSurfaceVariant,
           ),
@@ -259,7 +267,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
             color: isSelected ? colorScheme.primaryContainer : null,
             child: InkWell(
               borderRadius: BorderRadius.circular(18),
-              onTap: !isHost || quizState.isActionInProgress
+              onTap: !canEditGenre || quizState.isActionInProgress
                   ? null
                   : () => ref.read(quizProvider.notifier).setDraftGenre(genre),
               child: Padding(
@@ -320,7 +328,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
               return ChoiceChip(
                 label: Text('$count questions'),
                 selected: quizState.questionCount == count,
-                onSelected: quizState.isActionInProgress
+                onSelected: !canEditGenre || quizState.isActionInProgress
                     ? null
                     : (_) => ref
                           .read(quizProvider.notifier)
@@ -340,7 +348,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
               return ChoiceChip(
                 label: Text('${seconds}s'),
                 selected: quizState.timePerQuestionSeconds == seconds,
-                onSelected: quizState.isActionInProgress
+                onSelected: !canEditGenre || quizState.isActionInProgress
                     ? null
                     : (_) => ref
                           .read(quizProvider.notifier)
@@ -349,8 +357,11 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
             }).toList(),
           ),
           const SizedBox(height: 24),
-          OutlinedButton.icon(
-            onPressed: quizState.isActionInProgress || selectedGenre == null
+          FilledButton.icon(
+            onPressed:
+                !canEditGenre ||
+                    quizState.isActionInProgress ||
+                    selectedGenre == null
                 ? null
                 : () async {
                     final ok = await ref
@@ -360,15 +371,17 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                           hostToken: hostToken,
                           genre: selectedGenre,
                         );
-                    if (ok && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Genre saved: ${_formatGenreTitle(selectedGenre)}',
-                          ),
+                    if (!ok || !mounted) return;
+                    await ref.read(roomProvider.notifier).refreshLobby();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Genre saved: ${_formatGenreTitle(selectedGenre)}',
                         ),
-                      );
-                    }
+                      ),
+                    );
+                    (widget.onGenreSaved ?? widget.onBackToLobby)?.call();
                   },
             icon: quizState.isActionInProgress
                 ? const SizedBox(
@@ -377,29 +390,18 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.save_rounded),
-            label: const Text('Save Genre Settings'),
+            label: const Text('Save Genre & Return to Lobby'),
           ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed:
-                quizState.isActionInProgress ||
-                    !quizState.isQuizPending ||
-                    activeQuiz == null
-                ? null
-                : () async {
-                    final started = await ref
-                        .read(quizProvider.notifier)
-                        .startQuiz(
-                          roomId: roomId,
-                          hostToken: hostToken,
-                        );
-                    if (started && mounted) {
-                      widget.onQuizStarted?.call();
-                    }
-                  },
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Start Quiz'),
-          ),
+          if (widget.onBackToLobby != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: quizState.isActionInProgress
+                  ? null
+                  : widget.onBackToLobby,
+              icon: const Icon(Icons.arrow_back_rounded),
+              label: const Text('Cancel'),
+            ),
+          ],
         ] else ...[
           const SizedBox(height: 24),
           Card(

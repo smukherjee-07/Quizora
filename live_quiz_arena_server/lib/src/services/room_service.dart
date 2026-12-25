@@ -255,6 +255,29 @@ class RoomService {
           'Room cannot be started from status "${room.status}".',
         );
       }
+      if (room.selectedGenre == null || room.selectedGenre!.trim().isEmpty) {
+        throw StateError('Select a quiz genre before starting the room.');
+      }
+
+      final activeQuiz = await Quiz.db.findFirstRow(
+        session,
+        where: (q) =>
+            q.roomId.equals(roomId) & q.status.equals(statusInProgress),
+        transaction: transaction,
+      );
+      if (activeQuiz != null) {
+        throw StateError('A quiz is already in progress for this room.');
+      }
+
+      final pendingQuiz = await Quiz.db.findFirstRow(
+        session,
+        where: (q) => q.roomId.equals(roomId) & q.status.equals('pending'),
+        orderBy: (q) => q.createdAt.desc(),
+        transaction: transaction,
+      );
+      if (pendingQuiz == null) {
+        throw StateError('Save a quiz genre before starting the room.');
+      }
 
       return Room.db.updateRow(
         session,
@@ -285,7 +308,7 @@ class RoomService {
   ) async {
     final now = DateTime.now().toUtc();
 
-    final updated = await session.db.transaction((transaction) async {
+    final result = await session.db.transaction((transaction) async {
       final room = await Room.db.findById(
         session,
         roomId,
@@ -298,28 +321,31 @@ class RoomService {
         throw StateError('Only the room host can end the room.');
       }
       if (room.status == statusEnded) {
-        return room;
+        return (room: room, alreadyEnded: true);
       }
 
-      return Room.db.updateRow(
+      final endedRoom = await Room.db.updateRow(
         session,
         room.copyWith(status: statusEnded, endedAt: now),
         transaction: transaction,
       );
+      return (room: endedRoom, alreadyEnded: false);
     });
 
-    await _broadcastEvent(
-      session,
-      RoomEvent(
-        roomId: updated.id!,
-        roomCode: updated.code,
-        eventType: 'roomEnded',
-        roomStatus: updated.status,
-        timestamp: now,
-      ),
-    );
+    if (!result.alreadyEnded) {
+      await _broadcastEvent(
+        session,
+        RoomEvent(
+          roomId: result.room.id!,
+          roomCode: result.room.code,
+          eventType: 'roomEnded',
+          roomStatus: result.room.status,
+          timestamp: now,
+        ),
+      );
+    }
 
-    return sanitizeRoom(updated);
+    return sanitizeRoom(result.room);
   }
 
   /// Marks a participant as disconnected (verified by `sessionToken`) and broadcasts `playerLeft`.

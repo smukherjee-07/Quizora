@@ -3,8 +3,6 @@ import 'package:go_router/go_router.dart';
 
 import '../features/genre/genre_selection_screen.dart';
 import '../features/home/home_screen.dart';
-import '../features/genre/genre_selection_screen.dart';
-import '../features/question/question_screen.dart';
 import '../features/join/join_room_screen.dart';
 import '../features/lobby/lobby_screen.dart';
 import '../features/question/question_screen.dart';
@@ -49,7 +47,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final roomCode = state.pathParameters['roomCode'] ?? '';
           return GenreSelectionScreen(
             roomCode: roomCode,
-            onQuizStarted: () => context.go('${AppRoutes.question}/$roomCode'),
+            onGenreSaved: () => context.go('${AppRoutes.lobby}/$roomCode'),
             onBackToLobby: () => context.go('${AppRoutes.lobby}/$roomCode'),
           );
         },

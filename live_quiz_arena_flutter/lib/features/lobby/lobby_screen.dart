@@ -33,6 +33,11 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     });
   }
 
+  String _formatGenreTitle(String genre) {
+    if (genre.isEmpty) return genre;
+    return genre[0].toUpperCase() + genre.substring(1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final roomState = ref.watch(roomProvider);
@@ -44,11 +49,25 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
 
     final effectiveCode = room?.code ?? widget.roomCode.toUpperCase();
     final status = room?.status ?? 'waiting';
+    final pendingQuiz = quizState.isQuizPending ? quizState.quiz : null;
+    final savedGenre = pendingQuiz?.genre ?? room?.selectedGenre;
+    final hasSelectedGenre =
+        savedGenre != null &&
+        savedGenre.trim().isNotEmpty &&
+        pendingQuiz != null;
+    final canStartQuiz =
+        status == 'waiting' &&
+        hasSelectedGenre &&
+        room?.id != null &&
+        !roomState.isLoading &&
+        !quizState.isActionInProgress;
 
     _ensureQuizSynced(room?.id);
 
     ref.listen<QuizState>(quizProvider, (previous, next) {
-      if (next.isQuizInProgress && !(previous?.isQuizInProgress ?? false)) {
+      if (next.isQuizInProgress &&
+          !(previous?.isQuizInProgress ?? false) &&
+          status != 'ended') {
         if (mounted) {
           context.go('${AppRoutes.question}/$effectiveCode');
         }
@@ -61,7 +80,12 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh Lobby',
-            onPressed: () => ref.read(roomProvider.notifier).refreshLobby(),
+            onPressed: () {
+              ref.read(roomProvider.notifier).refreshLobby();
+              if (room?.id != null) {
+                ref.read(quizProvider.notifier).syncQuizState(room!.id!);
+              }
+            },
             icon: const Icon(Icons.refresh_rounded),
           ),
           IconButton(
@@ -173,6 +197,53 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                     style: TextStyle(color: colorScheme.error),
                   ),
                 ],
+                if (quizState.errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    quizState.errorMessage!,
+                    style: TextStyle(color: colorScheme.error),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Card(
+                  color: hasSelectedGenre
+                      ? colorScheme.secondaryContainer
+                      : null,
+                  child: ListTile(
+                    leading: Icon(
+                      hasSelectedGenre
+                          ? Icons.category_rounded
+                          : Icons.category_outlined,
+                      color: hasSelectedGenre
+                          ? colorScheme.onSecondaryContainer
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      hasSelectedGenre
+                          ? 'Genre: ${_formatGenreTitle(savedGenre)}'
+                          : 'No quiz genre selected',
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: hasSelectedGenre
+                            ? colorScheme.onSecondaryContainer
+                            : null,
+                      ),
+                    ),
+                    subtitle: Text(
+                      hasSelectedGenre
+                          ? '${pendingQuiz.totalQuestions} questions • '
+                                '${pendingQuiz.timePerQuestionSeconds}s per question'
+                          : (roomState.isHost
+                                ? 'Select a quiz genre before starting the room.'
+                                : 'Waiting for the host to select a quiz genre.'),
+                      style: TextStyle(
+                        color: hasSelectedGenre
+                            ? colorScheme.onSecondaryContainer
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 20),
                 Text(
                   'Participants (${participants.length})',
@@ -215,24 +286,56 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   ),
                 if (roomState.isHost) ...[
                   const SizedBox(height: 20),
-                  FilledButton.icon(
+                  OutlinedButton.icon(
                     onPressed:
                         roomState.isLoading ||
-                            status == 'ended' ||
-                            quizState.isQuizInProgress
+                            quizState.isActionInProgress ||
+                            status != 'waiting'
                         ? null
                         : () => context.go('${AppRoutes.genre}/$effectiveCode'),
                     icon: const Icon(Icons.category_rounded),
                     label: const Text('Select Quiz Genre'),
                   ),
                   const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: roomState.isLoading || status != 'waiting'
+                  FilledButton.icon(
+                    onPressed: !canStartQuiz
                         ? null
-                        : () => ref.read(roomProvider.notifier).startRoom(),
-                    icon: const Icon(Icons.play_arrow_rounded),
+                        : () async {
+                            final started = await ref
+                                .read(quizProvider.notifier)
+                                .startQuiz(
+                                  roomId: room!.id!,
+                                  hostToken: roomState.hostToken ?? '',
+                                );
+                            if (!started || !mounted) return;
+                            await ref
+                                .read(roomProvider.notifier)
+                                .refreshLobby();
+                            if (context.mounted) {
+                              context.go(
+                                '${AppRoutes.question}/$effectiveCode',
+                              );
+                            }
+                          },
+                    icon: quizState.isActionInProgress
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.play_arrow_rounded),
                     label: const Text('Start Quiz Room'),
                   ),
+                  if (status == 'waiting' && !hasSelectedGenre) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Select a quiz genre first to enable Start Quiz Room.',
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: roomState.isLoading || status == 'ended'

@@ -13,8 +13,10 @@ class QuizEndpoint extends Endpoint {
     return _quizService.getAvailableGenres();
   }
 
-  /// Selects (or updates) the quiz genre and seeds questions for [roomId]
-  /// (host only, before the quiz starts).
+  /// Selects (or updates) the quiz genre and seeds a pending quiz for [roomId]
+  /// (host only, strictly while the room status is `waiting`).
+  ///
+  /// Does not start the quiz or change `room.status`.
   Future<Quiz> selectGenre(
     Session session,
     int roomId,
@@ -23,6 +25,12 @@ class QuizEndpoint extends Endpoint {
     int questionCount = QuizService.defaultQuestionCount,
     int timePerQuestionSeconds = QuizService.defaultTimePerQuestionSeconds,
   }) {
+    if (hostToken.trim().isEmpty) {
+      throw StateError('Only the room host can select a quiz genre.');
+    }
+    if (genre.trim().isEmpty) {
+      throw ArgumentError('Please choose a valid quiz genre.');
+    }
     return _quizService.selectGenre(
       session,
       roomId,
@@ -33,13 +41,18 @@ class QuizEndpoint extends Endpoint {
     );
   }
 
-  /// Starts the pending quiz for [roomId] (host only) and broadcasts
-  /// `quizStarted` and the first `questionShown` event.
+  /// Starts the pending quiz for [roomId] (host only, strictly from `waiting`
+  /// status with a saved genre), transitions the room and quiz to `inProgress`,
+  /// and broadcasts `roomStarted`, `quizStarted`, and the first `questionShown`
+  /// event.
   Future<Quiz> startQuiz(
     Session session,
     int roomId,
     String hostToken,
   ) {
+    if (hostToken.trim().isEmpty) {
+      throw StateError('Only the room host can start the quiz.');
+    }
     return _quizService.startQuiz(session, roomId, hostToken);
   }
 

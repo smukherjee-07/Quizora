@@ -88,8 +88,10 @@ class QuizService {
         hostToken,
         transaction: transaction,
       );
-      if (room.status == RoomService.statusEnded) {
-        throw StateError('Cannot select a genre for an ended room.');
+      if (room.status != RoomService.statusWaiting) {
+        throw StateError(
+          'Genre can only be selected while the room is waiting (current status: "${room.status}").',
+        );
       }
 
       final activeQuiz = await Quiz.db.findFirstRow(
@@ -199,8 +201,13 @@ class QuizService {
         hostToken,
         transaction: transaction,
       );
-      if (room.status == RoomService.statusEnded) {
-        throw StateError('Cannot start a quiz in an ended room.');
+      if (room.status != RoomService.statusWaiting) {
+        throw StateError(
+          'Quiz can only be started while the room is waiting (current status: "${room.status}").',
+        );
+      }
+      if (room.selectedGenre == null || room.selectedGenre!.trim().isEmpty) {
+        throw StateError('Select a genre before starting the quiz.');
       }
 
       final activeQuiz = await Quiz.db.findFirstRow(
@@ -222,11 +229,16 @@ class QuizService {
       if (pendingQuiz == null) {
         throw StateError('Select a genre before starting the quiz.');
       }
+      if (pendingQuiz.genre !=
+          QuestionBank.normalizeGenre(room.selectedGenre!)) {
+        throw StateError(
+          'Selected room genre does not match the prepared quiz. Please save the genre again.',
+        );
+      }
 
       final firstQuestion = await Question.db.findFirstRow(
         session,
-        where: (q) =>
-            q.quizId.equals(pendingQuiz.id!) & q.orderIndex.equals(0),
+        where: (q) => q.quizId.equals(pendingQuiz.id!) & q.orderIndex.equals(0),
         transaction: transaction,
       );
       if (firstQuestion == null) {
@@ -239,7 +251,7 @@ class QuizService {
         session,
         room.copyWith(
           status: RoomService.statusInProgress,
-          startedAt: room.startedAt ?? now,
+          startedAt: now,
         ),
         transaction: transaction,
       );
@@ -265,6 +277,20 @@ class QuizService {
 
       return (room: updatedRoom, quiz: updatedQuiz, question: updatedQuestion);
     });
+
+    await _broadcastEvent(
+      session,
+      RoomEvent(
+        roomId: result.room.id!,
+        roomCode: result.room.code,
+        eventType: 'roomStarted',
+        roomStatus: result.room.status,
+        quizId: result.quiz.id,
+        totalQuestions: result.quiz.totalQuestions,
+        genre: result.quiz.genre,
+        timestamp: now,
+      ),
+    );
 
     await _broadcastEvent(
       session,
