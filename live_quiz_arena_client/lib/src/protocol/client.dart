@@ -104,8 +104,10 @@ class EndpointQuiz extends _isc.EndpointRef {
         {},
       );
 
-  /// Selects (or updates) the quiz genre and seeds questions for [roomId]
-  /// (host only, before the quiz starts).
+  /// Selects (or updates) the quiz genre and seeds a pending quiz for [roomId]
+  /// (host only, strictly while the room status is `waiting`).
+  ///
+  /// Does not start the quiz or change `room.status`.
   _ida.Future<_idf0805y.Quiz> selectGenre(
     int roomId,
     String hostToken,
@@ -124,8 +126,10 @@ class EndpointQuiz extends _isc.EndpointRef {
     },
   );
 
-  /// Starts the pending quiz for [roomId] (host only) and broadcasts
-  /// `quizStarted` and the first `questionShown` event.
+  /// Starts the pending quiz for [roomId] (host only, strictly from `waiting`
+  /// status with a saved genre), transitions the room and quiz to `inProgress`,
+  /// and broadcasts `roomStarted`, `quizStarted`, and the first `questionShown`
+  /// event.
   _ida.Future<_idf0805y.Quiz> startQuiz(
     int roomId,
     String hostToken,

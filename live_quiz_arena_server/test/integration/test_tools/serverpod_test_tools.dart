@@ -13,10 +13,16 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
 import 'dart:io' as _idi;
+import 'package:live_quiz_arena_server/src/generated/leaderboard_entry.dart'
+    as _igyk6nv8;
 import 'package:live_quiz_arena_server/src/generated/participant.dart'
     as _ikwq12c8;
+import 'package:live_quiz_arena_server/src/generated/player_quiz_state.dart'
+    as _i9isr8g3;
 import 'package:live_quiz_arena_server/src/generated/question.dart'
     as _ia3ttv9g;
+import 'package:live_quiz_arena_server/src/generated/question_reveal.dart'
+    as _ihj114nh;
 import 'package:live_quiz_arena_server/src/generated/quiz.dart' as _i5leycyg;
 import 'package:live_quiz_arena_server/src/generated/room.dart' as _ixzj1blc;
 import 'package:live_quiz_arena_server/src/generated/room_event.dart'
@@ -156,6 +162,8 @@ void withServerpod(
 }
 
 class TestEndpoints {
+  late final _AnswerEndpoint answer;
+
   late final _QuizEndpoint quiz;
 
   late final _RoomEndpoint room;
@@ -168,6 +176,10 @@ class _InternalTestEndpoints extends TestEndpoints
     _is.SerializationManager serializationManager,
     _is.EndpointDispatch endpoints,
   ) {
+    answer = _AnswerEndpoint(
+      endpoints,
+      serializationManager,
+    );
     quiz = _QuizEndpoint(
       endpoints,
       serializationManager,
@@ -176,6 +188,138 @@ class _InternalTestEndpoints extends TestEndpoints
       endpoints,
       serializationManager,
     );
+  }
+}
+
+class _AnswerEndpoint {
+  _AnswerEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<void> submitAnswer(
+    _ist.TestSessionBuilder sessionBuilder,
+    int roomId,
+    int quizId,
+    int questionId,
+    int participantId,
+    String sessionToken,
+    int selectedOptionIndex,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'answer',
+            method: 'submitAnswer',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'answer',
+          methodName: 'submitAnswer',
+          parameters: _ist.testObjectToJson({
+            'roomId': roomId,
+            'quizId': quizId,
+            'questionId': questionId,
+            'participantId': participantId,
+            'sessionToken': sessionToken,
+            'selectedOptionIndex': selectedOptionIndex,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<void>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ihj114nh.QuestionReveal> getQuestionReveal(
+    _ist.TestSessionBuilder sessionBuilder,
+    int roomId,
+    int questionId,
+    int participantId,
+    String sessionToken,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'answer',
+            method: 'getQuestionReveal',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'answer',
+          methodName: 'getQuestionReveal',
+          parameters: _ist.testObjectToJson({
+            'roomId': roomId,
+            'questionId': questionId,
+            'participantId': participantId,
+            'sessionToken': sessionToken,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_ihj114nh.QuestionReveal>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<List<_igyk6nv8.LeaderboardEntry>> getFinalLeaderboard(
+    _ist.TestSessionBuilder sessionBuilder,
+    int roomId,
+    int quizId,
+    int participantId,
+    String sessionToken,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'answer',
+            method: 'getFinalLeaderboard',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'answer',
+          methodName: 'getFinalLeaderboard',
+          parameters: _ist.testObjectToJson({
+            'roomId': roomId,
+            'quizId': quizId,
+            'participantId': participantId,
+            'sessionToken': sessionToken,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<List<_igyk6nv8.LeaderboardEntry>>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
   }
 }
 
@@ -420,6 +564,80 @@ class _QuizEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_ia3ttv9g.Question?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_i9isr8g3.PlayerQuizState> getMyProgress(
+    _ist.TestSessionBuilder sessionBuilder,
+    int roomId,
+    int participantId,
+    String sessionToken,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'quiz',
+            method: 'getMyProgress',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'quiz',
+          methodName: 'getMyProgress',
+          parameters: _ist.testObjectToJson({
+            'roomId': roomId,
+            'participantId': participantId,
+            'sessionToken': sessionToken,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_i9isr8g3.PlayerQuizState>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_i9isr8g3.PlayerQuizState> advanceMyQuestion(
+    _ist.TestSessionBuilder sessionBuilder,
+    int roomId,
+    int participantId,
+    String sessionToken,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'quiz',
+            method: 'advanceMyQuestion',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'quiz',
+          methodName: 'advanceMyQuestion',
+          parameters: _ist.testObjectToJson({
+            'roomId': roomId,
+            'participantId': participantId,
+            'sessionToken': sessionToken,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_i9isr8g3.PlayerQuizState>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

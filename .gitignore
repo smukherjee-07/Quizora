@@ -26,3 +26,6 @@ config/passwords.yaml
 *.log
 .DS_Store
 Thumbs.db
+
+# Generated Serverpod Cloud Flutter web build
+/live_quiz_arena_server/web/
