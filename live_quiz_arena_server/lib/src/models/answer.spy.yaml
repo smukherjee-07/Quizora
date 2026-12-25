@@ -1,0 +1,22 @@
+﻿class: Answer
+table: answer
+fields:
+  quizId: int
+  roomId: int
+  questionId: int
+  participantId: int
+  selectedOptionIndex: int
+  isCorrect: bool
+  baseScore: int
+  speedBonus: int
+  totalScore: int
+  responseTimeMs: int
+  submittedAt: DateTime
+indexes:
+  answer_quiz_question_participant_idx:
+    fields: quizId, questionId, participantId
+    unique: true
+  answer_quiz_idx:
+    fields: quizId
+  answer_participant_idx:
+    fields: participantId

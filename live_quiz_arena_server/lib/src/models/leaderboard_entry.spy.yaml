@@ -1,0 +1,13 @@
+﻿class: LeaderboardEntry
+fields:
+  rank: int
+  participantId: int
+  displayName: String
+  score: int
+  correctAnswers: int
+  incorrectAnswers: int
+  unanswered: int
+  accuracyPercent: double
+  averageResponseTimeMs: int
+  totalResponseTimeMs: int
+  speedBonus: int

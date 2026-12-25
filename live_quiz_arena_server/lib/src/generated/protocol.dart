@@ -11,17 +11,29 @@
 // ignore_for_file: dead_code, unnecessary_type_check
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:live_quiz_arena_server/src/generated/leaderboard_entry.dart'
+    as _igyk6nv8;
 import 'package:live_quiz_arena_server/src/generated/participant.dart'
     as _ikwq12c8;
 import 'package:serverpod/protocol.dart' as _isp;
 import 'package:serverpod/serverpod.dart' as _is;
+import 'answer.dart' as _i6pk958y;
+import 'leaderboard_entry.dart' as _ikawkn1p;
 import 'participant.dart' as _ih83ei55;
+import 'participant_quiz_progress.dart' as _ixtvjwb7;
+import 'player_quiz_state.dart' as _i05seo0f;
 import 'question.dart' as _in6mynjk;
+import 'question_reveal.dart' as _in7ox0nm;
 import 'quiz.dart' as _i06qty47;
 import 'room.dart' as _ieflxecy;
 import 'room_event.dart' as _iruib8ha;
+export 'answer.dart';
+export 'leaderboard_entry.dart';
 export 'participant.dart';
+export 'participant_quiz_progress.dart';
+export 'player_quiz_state.dart';
 export 'question.dart';
+export 'question_reveal.dart';
 export 'quiz.dart';
 export 'room.dart';
 export 'room_event.dart';
@@ -39,24 +51,40 @@ class Protocol extends _is.DatabaseSerializationManager
       _is.ProtocolDeserialization.cached(
         this,
         types: const [
+          _is.getType<_i6pk958y.Answer>,
+          _is.getType<_ikawkn1p.LeaderboardEntry>,
           _is.getType<_ih83ei55.Participant>,
+          _is.getType<_ixtvjwb7.ParticipantQuizProgress>,
+          _is.getType<_i05seo0f.PlayerQuizState>,
           _is.getType<_in6mynjk.Question>,
+          _is.getType<_in7ox0nm.QuestionReveal>,
           _is.getType<_i06qty47.Quiz>,
           _is.getType<_ieflxecy.Room>,
           _is.getType<_iruib8ha.RoomEvent>,
+          _is.getType<_i6pk958y.Answer?>,
+          _is.getType<_ikawkn1p.LeaderboardEntry?>,
           _is.getType<_ih83ei55.Participant?>,
+          _is.getType<_ixtvjwb7.ParticipantQuizProgress?>,
+          _is.getType<_i05seo0f.PlayerQuizState?>,
           _is.getType<_in6mynjk.Question?>,
+          _is.getType<_in7ox0nm.QuestionReveal?>,
           _is.getType<_i06qty47.Quiz?>,
           _is.getType<_ieflxecy.Room?>,
           _is.getType<_iruib8ha.RoomEvent?>,
           _is.getType<List<String>>,
+          _is.getType<List<_igyk6nv8.LeaderboardEntry>>,
           _is.getType<List<String>>,
           _is.getType<List<_ikwq12c8.Participant>>,
         ],
         modules: const [_isp.Protocol.new],
         classNames: const [
+          'Answer',
+          'LeaderboardEntry',
           'Participant',
+          'ParticipantQuizProgress',
+          'PlayerQuizState',
           'Question',
+          'QuestionReveal',
           'Quiz',
           'Room',
           'RoomEvent',
@@ -69,6 +97,138 @@ class Protocol extends _is.DatabaseSerializationManager
   ];
 
   static List<_isp.TableDefinition> get _ownTableDefinitions => [
+    _isp.TableDefinition(
+      name: 'answer',
+      dartName: 'Answer',
+      schema: 'public',
+      module: 'live_quiz_arena',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'quizId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'roomId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'questionId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'participantId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'selectedOptionIndex',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'isCorrect',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+        ),
+        _isp.ColumnDefinition(
+          name: 'baseScore',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'speedBonus',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'totalScore',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'responseTimeMs',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'submittedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'answer_quiz_question_participant_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'quizId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'questionId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'participantId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'answer_quiz_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'quizId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'answer_participant_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'participantId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
     _isp.TableDefinition(
       name: 'participant',
       dartName: 'Participant',
@@ -155,6 +315,109 @@ class Protocol extends _is.DatabaseSerializationManager
           ],
           type: 'btree',
           isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'participant_quiz_progress',
+      dartName: 'ParticipantQuizProgress',
+      schema: 'public',
+      module: 'live_quiz_arena',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'quizId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'roomId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'participantId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'currentQuestionIndex',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'currentQuestionId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'questionStartedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'questionEndsAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'isCompleted',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+        ),
+        _isp.ColumnDefinition(
+          name: 'completedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'participant_quiz_progress_unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'quizId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'participantId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'participant_quiz_progress_room_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'roomId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
           isPrimary: false,
         ),
       ],
@@ -514,11 +777,26 @@ class Protocol extends _is.DatabaseSerializationManager
       }
     }
 
+    if (t == _i6pk958y.Answer) {
+      return _i6pk958y.Answer.fromJson(data) as T;
+    }
+    if (t == _ikawkn1p.LeaderboardEntry) {
+      return _ikawkn1p.LeaderboardEntry.fromJson(data) as T;
+    }
     if (t == _ih83ei55.Participant) {
       return _ih83ei55.Participant.fromJson(data) as T;
     }
+    if (t == _ixtvjwb7.ParticipantQuizProgress) {
+      return _ixtvjwb7.ParticipantQuizProgress.fromJson(data) as T;
+    }
+    if (t == _i05seo0f.PlayerQuizState) {
+      return _i05seo0f.PlayerQuizState.fromJson(data) as T;
+    }
     if (t == _in6mynjk.Question) {
       return _in6mynjk.Question.fromJson(data) as T;
+    }
+    if (t == _in7ox0nm.QuestionReveal) {
+      return _in7ox0nm.QuestionReveal.fromJson(data) as T;
     }
     if (t == _i06qty47.Quiz) {
       return _i06qty47.Quiz.fromJson(data) as T;
@@ -529,11 +807,32 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _iruib8ha.RoomEvent) {
       return _iruib8ha.RoomEvent.fromJson(data) as T;
     }
+    if (t == _is.getType<_i6pk958y.Answer?>()) {
+      return (data != null ? _i6pk958y.Answer.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ikawkn1p.LeaderboardEntry?>()) {
+      return (data != null ? _ikawkn1p.LeaderboardEntry.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_ih83ei55.Participant?>()) {
       return (data != null ? _ih83ei55.Participant.fromJson(data) : null) as T;
     }
+    if (t == _is.getType<_ixtvjwb7.ParticipantQuizProgress?>()) {
+      return (data != null
+              ? _ixtvjwb7.ParticipantQuizProgress.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i05seo0f.PlayerQuizState?>()) {
+      return (data != null ? _i05seo0f.PlayerQuizState.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_in6mynjk.Question?>()) {
       return (data != null ? _in6mynjk.Question.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_in7ox0nm.QuestionReveal?>()) {
+      return (data != null ? _in7ox0nm.QuestionReveal.fromJson(data) : null)
+          as T;
     }
     if (t == _is.getType<_i06qty47.Quiz?>()) {
       return (data != null ? _i06qty47.Quiz.fromJson(data) : null) as T;
@@ -546,6 +845,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == List<String>) {
       return (data as List).map((e) => deserialize<String>(e)).toList() as T;
+    }
+    if (t == List<_igyk6nv8.LeaderboardEntry>) {
+      return (data as List)
+              .map((e) => deserialize<_igyk6nv8.LeaderboardEntry>(e))
+              .toList()
+          as T;
     }
     if (t == List<String>) {
       return (data as List).map((e) => deserialize<String>(e)).toList() as T;
@@ -571,8 +876,13 @@ class Protocol extends _is.DatabaseSerializationManager
 
   static String? getClassNameForType(Type type) {
     return switch (type) {
+      _i6pk958y.Answer => 'Answer',
+      _ikawkn1p.LeaderboardEntry => 'LeaderboardEntry',
       _ih83ei55.Participant => 'Participant',
+      _ixtvjwb7.ParticipantQuizProgress => 'ParticipantQuizProgress',
+      _i05seo0f.PlayerQuizState => 'PlayerQuizState',
       _in6mynjk.Question => 'Question',
+      _in7ox0nm.QuestionReveal => 'QuestionReveal',
       _i06qty47.Quiz => 'Quiz',
       _ieflxecy.Room => 'Room',
       _iruib8ha.RoomEvent => 'RoomEvent',
@@ -593,10 +903,20 @@ class Protocol extends _is.DatabaseSerializationManager
     }
 
     switch (data) {
+      case _i6pk958y.Answer():
+        return 'Answer';
+      case _ikawkn1p.LeaderboardEntry():
+        return 'LeaderboardEntry';
       case _ih83ei55.Participant():
         return 'Participant';
+      case _ixtvjwb7.ParticipantQuizProgress():
+        return 'ParticipantQuizProgress';
+      case _i05seo0f.PlayerQuizState():
+        return 'PlayerQuizState';
       case _in6mynjk.Question():
         return 'Question';
+      case _in7ox0nm.QuestionReveal():
+        return 'QuestionReveal';
       case _i06qty47.Quiz():
         return 'Quiz';
       case _ieflxecy.Room():
@@ -617,11 +937,26 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName is! String) {
       return super.deserializeByClassName(data);
     }
+    if (dataClassName == 'Answer') {
+      return deserialize<_i6pk958y.Answer>(data['data']);
+    }
+    if (dataClassName == 'LeaderboardEntry') {
+      return deserialize<_ikawkn1p.LeaderboardEntry>(data['data']);
+    }
     if (dataClassName == 'Participant') {
       return deserialize<_ih83ei55.Participant>(data['data']);
     }
+    if (dataClassName == 'ParticipantQuizProgress') {
+      return deserialize<_ixtvjwb7.ParticipantQuizProgress>(data['data']);
+    }
+    if (dataClassName == 'PlayerQuizState') {
+      return deserialize<_i05seo0f.PlayerQuizState>(data['data']);
+    }
     if (dataClassName == 'Question') {
       return deserialize<_in6mynjk.Question>(data['data']);
+    }
+    if (dataClassName == 'QuestionReveal') {
+      return deserialize<_in7ox0nm.QuestionReveal>(data['data']);
     }
     if (dataClassName == 'Quiz') {
       return deserialize<_i06qty47.Quiz>(data['data']);
@@ -650,8 +985,12 @@ class Protocol extends _is.DatabaseSerializationManager
       }
     }
     switch (t) {
+      case _i6pk958y.Answer:
+        return _i6pk958y.Answer.t;
       case _ih83ei55.Participant:
         return _ih83ei55.Participant.t;
+      case _ixtvjwb7.ParticipantQuizProgress:
+        return _ixtvjwb7.ParticipantQuizProgress.t;
       case _in6mynjk.Question:
         return _in6mynjk.Question.t;
       case _i06qty47.Quiz:

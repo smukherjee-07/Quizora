@@ -11,6 +11,7 @@
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:serverpod/serverpod.dart' as _is;
+import '../endpoints/answer_endpoint.dart' as _iytsf7o6;
 import '../endpoints/quiz_endpoint.dart' as _i7z0uw2a;
 import '../endpoints/room_endpoint.dart' as _io7erjyw;
 
@@ -23,6 +24,12 @@ class Endpoints extends _is.EndpointDispatch {
   @override
   void initializeOwnEndpoints(_is.Server server) {
     var endpoints = <String, _is.Endpoint>{
+      'answer': _iytsf7o6.AnswerEndpoint()
+        ..initialize(
+          server,
+          'answer',
+          null,
+        ),
       'quiz': _i7z0uw2a.QuizEndpoint()
         ..initialize(
           server,
@@ -36,6 +43,135 @@ class Endpoints extends _is.EndpointDispatch {
           null,
         ),
     };
+    connectors['answer'] = _is.EndpointConnector(
+      name: 'answer',
+      endpoint: endpoints['answer']!,
+      methodConnectors: {
+        'submitAnswer': _is.MethodConnector(
+          name: 'submitAnswer',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'quizId': _is.ParameterDescription(
+              name: 'quizId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'questionId': _is.ParameterDescription(
+              name: 'questionId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'participantId': _is.ParameterDescription(
+              name: 'participantId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'sessionToken': _is.ParameterDescription(
+              name: 'sessionToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'selectedOptionIndex': _is.ParameterDescription(
+              name: 'selectedOptionIndex',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['answer'] as _iytsf7o6.AnswerEndpoint)
+                  .submitAnswer(
+                    session,
+                    params['roomId'],
+                    params['quizId'],
+                    params['questionId'],
+                    params['participantId'],
+                    params['sessionToken'],
+                    params['selectedOptionIndex'],
+                  ),
+        ),
+        'getQuestionReveal': _is.MethodConnector(
+          name: 'getQuestionReveal',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'questionId': _is.ParameterDescription(
+              name: 'questionId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'participantId': _is.ParameterDescription(
+              name: 'participantId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'sessionToken': _is.ParameterDescription(
+              name: 'sessionToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['answer'] as _iytsf7o6.AnswerEndpoint)
+                  .getQuestionReveal(
+                    session,
+                    params['roomId'],
+                    params['questionId'],
+                    params['participantId'],
+                    params['sessionToken'],
+                  ),
+        ),
+        'getFinalLeaderboard': _is.MethodConnector(
+          name: 'getFinalLeaderboard',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'quizId': _is.ParameterDescription(
+              name: 'quizId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'participantId': _is.ParameterDescription(
+              name: 'participantId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'sessionToken': _is.ParameterDescription(
+              name: 'sessionToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['answer'] as _iytsf7o6.AnswerEndpoint)
+                  .getFinalLeaderboard(
+                    session,
+                    params['roomId'],
+                    params['quizId'],
+                    params['participantId'],
+                    params['sessionToken'],
+                  ),
+        ),
+      },
+    );
     connectors['quiz'] = _is.EndpointConnector(
       name: 'quiz',
       endpoint: endpoints['quiz']!,
@@ -203,6 +339,68 @@ class Endpoints extends _is.EndpointDispatch {
                   .getCurrentQuestion(
                     session,
                     params['roomId'],
+                  ),
+        ),
+        'getMyProgress': _is.MethodConnector(
+          name: 'getMyProgress',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'participantId': _is.ParameterDescription(
+              name: 'participantId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'sessionToken': _is.ParameterDescription(
+              name: 'sessionToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint).getMyProgress(
+                    session,
+                    params['roomId'],
+                    params['participantId'],
+                    params['sessionToken'],
+                  ),
+        ),
+        'advanceMyQuestion': _is.MethodConnector(
+          name: 'advanceMyQuestion',
+          params: {
+            'roomId': _is.ParameterDescription(
+              name: 'roomId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'participantId': _is.ParameterDescription(
+              name: 'participantId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'sessionToken': _is.ParameterDescription(
+              name: 'sessionToken',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['quiz'] as _i7z0uw2a.QuizEndpoint)
+                  .advanceMyQuestion(
+                    session,
+                    params['roomId'],
+                    params['participantId'],
+                    params['sessionToken'],
                   ),
         ),
       },

@@ -2,6 +2,7 @@ import 'package:serverpod/serverpod.dart';
 
 import '../generated/protocol.dart';
 import '../services/quiz_service.dart';
+import '../services/independent_progress_service.dart';
 
 /// Serverpod endpoint for quiz genre selection, lifecycle, and question flow.
 class QuizEndpoint extends Endpoint {
@@ -73,5 +74,33 @@ class QuizEndpoint extends Endpoint {
   /// Serverpod serialization.
   Future<Question?> getCurrentQuestion(Session session, int roomId) {
     return _quizService.getCurrentQuestion(session, roomId);
+  }
+
+  Future<PlayerQuizState> getMyProgress(
+    Session session,
+    int roomId,
+    int participantId,
+    String sessionToken,
+  ) {
+    return IndependentProgressService().getMyProgress(
+      session,
+      roomId: roomId,
+      participantId: participantId,
+      sessionToken: sessionToken,
+    );
+  }
+
+  Future<PlayerQuizState> advanceMyQuestion(
+    Session session,
+    int roomId,
+    int participantId,
+    String sessionToken,
+  ) {
+    return IndependentProgressService().advanceMyQuestion(
+      session,
+      roomId: roomId,
+      participantId: participantId,
+      sessionToken: sessionToken,
+    );
   }
 }

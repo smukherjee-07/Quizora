@@ -12,15 +12,81 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
 import 'package:http/http.dart' as _i85jenna;
+import 'package:live_quiz_arena_client/src/protocol/leaderboard_entry.dart'
+    as _i9p91vat;
 import 'package:live_quiz_arena_client/src/protocol/participant.dart'
     as _i3ey4dse;
+import 'package:live_quiz_arena_client/src/protocol/player_quiz_state.dart'
+    as _ijw7cae3;
 import 'package:live_quiz_arena_client/src/protocol/question.dart' as _i1oglsv7;
+import 'package:live_quiz_arena_client/src/protocol/question_reveal.dart'
+    as _iuesk1xt;
 import 'package:live_quiz_arena_client/src/protocol/quiz.dart' as _idf0805y;
 import 'package:live_quiz_arena_client/src/protocol/room.dart' as _ixejo5lm;
 import 'package:live_quiz_arena_client/src/protocol/room_event.dart'
     as _idoxnwsy;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'protocol.dart' as _il2as5qe;
+
+/// {@category Endpoint}
+class EndpointAnswer extends _isc.EndpointRef {
+  EndpointAnswer(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'answer';
+
+  _ida.Future<void> submitAnswer(
+    int roomId,
+    int quizId,
+    int questionId,
+    int participantId,
+    String sessionToken,
+    int selectedOptionIndex,
+  ) => caller.callServerEndpoint<void>(
+    'answer',
+    'submitAnswer',
+    {
+      'roomId': roomId,
+      'quizId': quizId,
+      'questionId': questionId,
+      'participantId': participantId,
+      'sessionToken': sessionToken,
+      'selectedOptionIndex': selectedOptionIndex,
+    },
+  );
+
+  _ida.Future<_iuesk1xt.QuestionReveal> getQuestionReveal(
+    int roomId,
+    int questionId,
+    int participantId,
+    String sessionToken,
+  ) => caller.callServerEndpoint<_iuesk1xt.QuestionReveal>(
+    'answer',
+    'getQuestionReveal',
+    {
+      'roomId': roomId,
+      'questionId': questionId,
+      'participantId': participantId,
+      'sessionToken': sessionToken,
+    },
+  );
+
+  _ida.Future<List<_i9p91vat.LeaderboardEntry>> getFinalLeaderboard(
+    int roomId,
+    int quizId,
+    int participantId,
+    String sessionToken,
+  ) => caller.callServerEndpoint<List<_i9p91vat.LeaderboardEntry>>(
+    'answer',
+    'getFinalLeaderboard',
+    {
+      'roomId': roomId,
+      'quizId': quizId,
+      'participantId': participantId,
+      'sessionToken': sessionToken,
+    },
+  );
+}
 
 /// Serverpod endpoint for quiz genre selection, lifecycle, and question flow.
 /// {@category Endpoint}
@@ -118,6 +184,34 @@ class EndpointQuiz extends _isc.EndpointRef {
         'getCurrentQuestion',
         {'roomId': roomId},
       );
+
+  _ida.Future<_ijw7cae3.PlayerQuizState> getMyProgress(
+    int roomId,
+    int participantId,
+    String sessionToken,
+  ) => caller.callServerEndpoint<_ijw7cae3.PlayerQuizState>(
+    'quiz',
+    'getMyProgress',
+    {
+      'roomId': roomId,
+      'participantId': participantId,
+      'sessionToken': sessionToken,
+    },
+  );
+
+  _ida.Future<_ijw7cae3.PlayerQuizState> advanceMyQuestion(
+    int roomId,
+    int participantId,
+    String sessionToken,
+  ) => caller.callServerEndpoint<_ijw7cae3.PlayerQuizState>(
+    'quiz',
+    'advanceMyQuestion',
+    {
+      'roomId': roomId,
+      'participantId': participantId,
+      'sessionToken': sessionToken,
+    },
+  );
 }
 
 /// Serverpod endpoint for room creation, joining, lifecycle, and lobby streaming.
@@ -255,12 +349,15 @@ class Client extends _isc.ServerpodClientShared {
          httpClientOverride: httpClientOverride,
        );
 
+  late final EndpointAnswer answer = EndpointAnswer(this);
+
   late final EndpointQuiz quiz = EndpointQuiz(this);
 
   late final EndpointRoom room = EndpointRoom(this);
 
   @override
   Map<String, _isc.EndpointRef> get endpointRefLookup => {
+    'answer': answer,
     'quiz': quiz,
     'room': room,
   };

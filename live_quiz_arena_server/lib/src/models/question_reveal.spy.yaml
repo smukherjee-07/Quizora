@@ -1,0 +1,7 @@
+﻿class: QuestionReveal
+fields:
+  questionId: int
+  prompt: String
+  options: List<String>
+  correctOptionIndex: int
+  explanation: String?

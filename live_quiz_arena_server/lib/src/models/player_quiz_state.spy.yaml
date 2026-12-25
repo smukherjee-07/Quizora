@@ -1,0 +1,12 @@
+﻿class: PlayerQuizState
+fields:
+  quizId: int
+  totalQuestions: int
+  currentQuestionIndex: int
+  question: Question?
+  questionStartedAt: DateTime?
+  questionEndsAt: DateTime?
+  isCompleted: bool
+  totalScore: int
+  selectedOptionIndex: int?
+  earnedPoints: int?
