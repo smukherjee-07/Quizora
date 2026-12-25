@@ -6,9 +6,10 @@ import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app_router.dart';
+import '../../providers/quiz_provider.dart';
 import '../../providers/room_provider.dart';
 
-class LobbyScreen extends ConsumerWidget {
+class LobbyScreen extends ConsumerStatefulWidget {
   const LobbyScreen({
     super.key,
     required this.roomCode,
@@ -17,15 +18,42 @@ class LobbyScreen extends ConsumerWidget {
   final String roomCode;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LobbyScreen> createState() => _LobbyScreenState();
+}
+
+class _LobbyScreenState extends ConsumerState<LobbyScreen> {
+  int? _syncedRoomId;
+
+  void _ensureQuizSynced(int? roomId) {
+    if (roomId == null || _syncedRoomId == roomId) return;
+    _syncedRoomId = roomId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(quizProvider.notifier).syncQuizState(roomId);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final roomState = ref.watch(roomProvider);
+    final quizState = ref.watch(quizProvider);
     final room = roomState.room;
     final participants = roomState.participants;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    final effectiveCode = room?.code ?? roomCode.toUpperCase();
+    final effectiveCode = room?.code ?? widget.roomCode.toUpperCase();
     final status = room?.status ?? 'waiting';
+
+    _ensureQuizSynced(room?.id);
+
+    ref.listen<QuizState>(quizProvider, (previous, next) {
+      if (next.isQuizInProgress && !(previous?.isQuizInProgress ?? false)) {
+        if (mounted) {
+          context.go('${AppRoutes.question}/$effectiveCode');
+        }
+      }
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -188,6 +216,17 @@ class LobbyScreen extends ConsumerWidget {
                 if (roomState.isHost) ...[
                   const SizedBox(height: 20),
                   FilledButton.icon(
+                    onPressed:
+                        roomState.isLoading ||
+                            status == 'ended' ||
+                            quizState.isQuizInProgress
+                        ? null
+                        : () => context.go('${AppRoutes.genre}/$effectiveCode'),
+                    icon: const Icon(Icons.category_rounded),
+                    label: const Text('Select Quiz Genre'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
                     onPressed: roomState.isLoading || status != 'waiting'
                         ? null
                         : () => ref.read(roomProvider.notifier).startRoom(),
