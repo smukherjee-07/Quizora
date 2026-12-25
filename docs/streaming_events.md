@@ -36,9 +36,14 @@ All real-time room updates use a single shared `RoomEvent` protocol model:
 ### Person 2 – Quiz Flow Events (`quiz_service.dart`)
 
 #### `quizStarted`
-Broadcast by `QuizService.startQuiz` when the host starts a pending quiz (immediately followed by `questionShown` for question index `0`).
+Broadcast by `QuizService.startQuiz` when the host starts a pending quiz from a `waiting` room.
 
-Populated fields:
+`QuizService.startQuiz` broadcasts events in this order:
+1. `roomStarted` (`roomStatus: 'inProgress'`, `quizId`, `totalQuestions`, `genre`, `timestamp`)
+2. `quizStarted` (`roomStatus: 'inProgress'`, `quizId`, `totalQuestions`, `genre`, `timestamp`)
+3. `questionShown` (for question index `0`)
+
+`quizStarted` populated fields:
 - `roomId`
 - `roomCode`
 - `eventType` (`'quizStarted'`)
@@ -91,8 +96,17 @@ Populated fields:
 - `genre`
 - `timestamp`
 
-### Person 3 – Scoring & Leaderboard Events (Planned)
-- `leaderboardUpdated`
+### Person 3 – Scoring, Reveal, Leaderboard & Independent Progress Endpoints
+These operations are request/response Serverpod RPC endpoints (no `leaderboardUpdated` streaming event is currently broadcast):
+
+- **Answer & Scoring (`AnswerEndpoint` / `ScoringService`):**
+  - `client.answer.submitAnswer(roomId, quizId, questionId, participantId, sessionToken, selectedOptionIndex)` — Authenticates participant (`sessionToken`) or host (`hostToken`), locks the participant row (`LockMode.forUpdate`), enforces active quiz, current question in `ParticipantQuizProgress`, option range, UTC deadline, and uniqueness `(quizId, questionId, participantId)`. Scores using `question.points` (clamped `>= 0`) plus proportional `speedBonus` (up to `50`).
+  - `client.answer.getQuestionReveal(roomId, questionId, participantId, sessionToken)` — Returns `QuestionReveal` (`questionId`, `prompt`, `options`, `correctOptionIndex`, `explanation`) only when permitted: global `question.endedAt != null`, `quiz.status == 'ended'`, the participant submitted an answer for that question, the participant completed the quiz or passed that question, or the participant's personal timer for that question has expired. Does not mutate `question.endedAt`.
+  - `client.answer.getFinalLeaderboard(roomId, quizId, participantId, sessionToken)` — Available once `quiz.status == 'ended'`; returns ranked `List<LeaderboardEntry>` aggregated from `Answer` rows for `quizId` with tie handling (score → correct count → lowest total response time).
+- **Independent Player Progress (`QuizEndpoint` / `IndependentProgressService`):**
+  - `client.quiz.getMyProgress(roomId, participantId, sessionToken)` — Transactionally retrieves or creates (`ON CONFLICT DO NOTHING`) the participant's `ParticipantQuizProgress` row and returns `PlayerQuizState`.
+  - `client.quiz.advanceMyQuestion(roomId, participantId, sessionToken)` — Transactionally locks the participant's `ParticipantQuizProgress` row (`LockMode.forUpdate`), verifies the player has answered or their personal timer has expired, advances to the next question or marks `isCompleted = true`, and returns the updated `PlayerQuizState`.
+- **Planned:** `leaderboardUpdated` streaming event.
 
 ## Flutter Subscription & State Refresh
 - **Room & Lobby (`RoomNotifier` in `room_provider.dart`):**
@@ -103,6 +117,9 @@ Populated fields:
   - On `quizStarted`, `questionShown`, or `quizEnded`, calls `_refreshFromEvent(roomId)` to re-fetch `client.quiz.getActiveQuiz(roomId)` and (when `status == 'inProgress'`) `client.quiz.getCurrentQuestion(roomId)`, then synchronizes the local countdown timer from `quiz.questionEndsAt`.
 - **Lobby-to-Question Transition (`LobbyScreen` in `lobby_screen.dart`):**
   - Calls `quizProvider.notifier.syncQuizState(room.id)` once the room ID is available and listens for `quizState.isQuizInProgress` to navigate connected participants to `/question/:roomCode`.
+  - Host taps **Select Quiz Genre** (enabled only when `status == 'waiting'`) to visit `/genre/:roomCode` and save a pending quiz, then returns to the lobby and taps **Start Quiz Room** (which calls `quizProvider.notifier.startQuiz(...)`).
+- **Answers, Reveals & Leaderboard (`AnswerNotifier` in `answer_provider.dart`):**
+  - Submits answers via `client.answer.submitAnswer(...)`, loads per-question reveals via `client.answer.getQuestionReveal(...)` after submission or on demand after timeout, and loads the final leaderboard via `client.answer.getFinalLeaderboard(...)` once `quiz.status == 'ended'`.
 
 ## Reliability & Reconnection Rule
 - **PostgreSQL is the source of truth.** Streaming events notify connected clients of state changes rather than replacing database reads.

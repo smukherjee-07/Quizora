@@ -6,6 +6,55 @@ class ScoringService {
   static const int basePoints = 100;
   static const int maximumSpeedBonus = 50;
 
+  /// Calculates base score, speed bonus, and total score for an answer.
+  ///
+  /// Uses the configured [basePoints] (from `question.points`), clamped to 0+
+  /// so custom point values and 0-point practice questions are respected.
+  static ({int baseScore, int speedBonus, int totalScore, int elapsedMs})
+  calculateScore({
+    required int basePoints,
+    required bool isCorrect,
+    required int timeLimitSeconds,
+    required int elapsedMs,
+  }) {
+    final totalMs = timeLimitSeconds > 0 ? timeLimitSeconds * 1000 : 0;
+    final clampedElapsedMs = totalMs > 0 ? elapsedMs.clamp(0, totalMs) : 0;
+    final remainingMs = totalMs > 0
+        ? (totalMs - clampedElapsedMs).clamp(0, totalMs)
+        : 0;
+
+    final speedBonus = isCorrect && totalMs > 0
+        ? (maximumSpeedBonus * remainingMs ~/ totalMs)
+        : 0;
+    final normalizedBase = basePoints >= 0 ? basePoints : 0;
+    final earnedBase = isCorrect ? normalizedBase : 0;
+
+    return (
+      baseScore: earnedBase,
+      speedBonus: speedBonus,
+      totalScore: earnedBase + speedBonus,
+      elapsedMs: clampedElapsedMs,
+    );
+  }
+
+  /// Determines whether a participant is allowed to view a question's answer
+  /// reveal without prematurely exposing answers or ending the global question.
+  static bool canRevealQuestion({
+    required bool questionEnded,
+    required bool quizEnded,
+    required bool hasSubmittedAnswer,
+    required bool progressCompleted,
+    required bool progressPastQuestion,
+    required bool isCurrentQuestionExpired,
+  }) {
+    return questionEnded ||
+        quizEnded ||
+        hasSubmittedAnswer ||
+        progressCompleted ||
+        progressPastQuestion ||
+        isCurrentQuestionExpired;
+  }
+
   Future<void> submitAnswer(
     Session session, {
     required int roomId,
@@ -17,142 +66,146 @@ class ScoringService {
   }) async {
     final now = DateTime.now().toUtc();
 
-    await session.db.transaction((transaction) async {
-      final participant = await Participant.db.findById(
-        session,
-        participantId,
-        transaction: transaction,
-      );
+    try {
+      await session.db.transaction((transaction) async {
+        // Row-level lock serializes concurrent submissions by the same
+        // participant, preventing lost updates on participant.score and
+        // duplicate-answer races.
+        final participant = await Participant.db.findById(
+          session,
+          participantId,
+          transaction: transaction,
+          lockMode: LockMode.forUpdate,
+        );
 
-      final room = await Room.db.findById(
-        session,
-        roomId,
-        transaction: transaction,
-      );
+        final room = await Room.db.findById(
+          session,
+          roomId,
+          transaction: transaction,
+        );
 
-      final validParticipantToken =
-          participant != null && participant.sessionToken == sessionToken;
-      final validHostToken =
-          participant != null &&
-          room != null &&
-          participant.isHost &&
-          room.hostParticipantId == participant.id &&
-          room.hostToken == sessionToken;
+        final validParticipantToken =
+            participant != null && participant.sessionToken == sessionToken;
+        final validHostToken =
+            participant != null &&
+            room != null &&
+            participant.isHost &&
+            room.hostParticipantId == participant.id &&
+            room.hostToken == sessionToken;
 
-      if (participant == null ||
-          participant.roomId != roomId ||
-          sessionToken.isEmpty ||
-          (!validParticipantToken && !validHostToken)) {
-        throw StateError('Participant authentication failed.');
-      }
+        if (participant == null ||
+            participant.roomId != roomId ||
+            sessionToken.isEmpty ||
+            (!validParticipantToken && !validHostToken)) {
+          throw StateError('Participant authentication failed.');
+        }
 
-      final quiz = await Quiz.db.findById(
-        session,
-        quizId,
-        transaction: transaction,
-      );
+        final quiz = await Quiz.db.findById(
+          session,
+          quizId,
+          transaction: transaction,
+        );
 
-      if (quiz == null ||
-          quiz.roomId != roomId ||
-          quiz.status != 'inProgress') {
-        throw StateError('This quiz is not currently active.');
-      }
+        if (quiz == null ||
+            quiz.roomId != roomId ||
+            quiz.status != 'inProgress') {
+          throw StateError('This quiz is not currently active.');
+        }
 
-      final progress = await ParticipantQuizProgress.db.findFirstRow(
-        session,
-        where: (p) =>
-            p.quizId.equals(quizId) & p.participantId.equals(participantId),
-        transaction: transaction,
-      );
+        final progress = await ParticipantQuizProgress.db.findFirstRow(
+          session,
+          where: (p) =>
+              p.quizId.equals(quizId) & p.participantId.equals(participantId),
+          transaction: transaction,
+        );
 
-      if (progress == null ||
-          progress.isCompleted ||
-          progress.currentQuestionId != questionId) {
-        throw StateError('This is not your current question.');
-      }
+        if (progress == null ||
+            progress.isCompleted ||
+            progress.currentQuestionId != questionId) {
+          throw StateError('This is not your current question.');
+        }
 
-      final question = await Question.db.findById(
-        session,
-        questionId,
-        transaction: transaction,
-      );
+        final question = await Question.db.findById(
+          session,
+          questionId,
+          transaction: transaction,
+        );
 
-      if (question == null ||
-          question.quizId != quizId ||
-          question.roomId != roomId) {
-        throw StateError('Question not found.');
-      }
+        if (question == null ||
+            question.quizId != quizId ||
+            question.roomId != roomId) {
+          throw StateError('Question not found.');
+        }
 
-      if (selectedOptionIndex < 0 ||
-          selectedOptionIndex >= question.options.length) {
-        throw ArgumentError('Invalid answer option.');
-      }
+        if (selectedOptionIndex < 0 ||
+            selectedOptionIndex >= question.options.length) {
+          throw ArgumentError('Invalid answer option.');
+        }
 
-      final startedAt = progress.questionStartedAt;
-      final deadline = progress.questionEndsAt;
+        final startedAt = progress.questionStartedAt;
+        final deadline = progress.questionEndsAt;
 
-      if (startedAt == null ||
-          deadline == null ||
-          !now.isBefore(deadline.toUtc())) {
-        throw StateError('Your answer submission deadline has passed.');
-      }
+        if (startedAt == null ||
+            deadline == null ||
+            !now.isBefore(deadline.toUtc())) {
+          throw StateError('Your answer submission deadline has passed.');
+        }
 
-      final existing = await Answer.db.findFirstRow(
-        session,
-        where: (a) =>
-            a.quizId.equals(quizId) &
-            a.questionId.equals(questionId) &
-            a.participantId.equals(participantId),
-        transaction: transaction,
-      );
+        final existing = await Answer.db.findFirstRow(
+          session,
+          where: (a) =>
+              a.quizId.equals(quizId) &
+              a.questionId.equals(questionId) &
+              a.participantId.equals(participantId),
+          transaction: transaction,
+        );
 
-      if (existing != null) {
+        if (existing != null) {
+          throw StateError('You have already submitted an answer.');
+        }
+
+        final correct =
+            question.correctOptionIndex != null &&
+            selectedOptionIndex == question.correctOptionIndex;
+
+        final rawElapsedMs = now.difference(startedAt.toUtc()).inMilliseconds;
+        final score = calculateScore(
+          basePoints: question.points,
+          isCorrect: correct,
+          timeLimitSeconds: question.timeLimitSeconds,
+          elapsedMs: rawElapsedMs,
+        );
+
+        await Answer.db.insertRow(
+          session,
+          Answer(
+            quizId: quizId,
+            roomId: roomId,
+            questionId: questionId,
+            participantId: participantId,
+            selectedOptionIndex: selectedOptionIndex,
+            isCorrect: correct,
+            baseScore: score.baseScore,
+            speedBonus: score.speedBonus,
+            totalScore: score.totalScore,
+            responseTimeMs: score.elapsedMs,
+            submittedAt: now,
+          ),
+          transaction: transaction,
+        );
+
+        await Participant.db.updateRow(
+          session,
+          participant.copyWith(score: participant.score + score.totalScore),
+          transaction: transaction,
+        );
+      });
+    } on DatabaseQueryException catch (e) {
+      if (e.code == '23505') {
         throw StateError('You have already submitted an answer.');
       }
-
-      final correct =
-          question.correctOptionIndex != null &&
-          selectedOptionIndex == question.correctOptionIndex;
-
-      final elapsed = now
-          .difference(startedAt.toUtc())
-          .inMilliseconds
-          .clamp(0, question.timeLimitSeconds * 1000);
-
-      final totalMs = question.timeLimitSeconds * 1000;
-      final remainingMs = (totalMs - elapsed).clamp(0, totalMs);
-
-      final speedBonus = correct && totalMs > 0
-          ? (maximumSpeedBonus * remainingMs ~/ totalMs)
-          : 0;
-
-      final earnedBase = correct ? basePoints : 0;
-      final earnedTotal = earnedBase + speedBonus;
-
-      await Answer.db.insertRow(
-        session,
-        Answer(
-          quizId: quizId,
-          roomId: roomId,
-          questionId: questionId,
-          participantId: participantId,
-          selectedOptionIndex: selectedOptionIndex,
-          isCorrect: correct,
-          baseScore: earnedBase,
-          speedBonus: speedBonus,
-          totalScore: earnedTotal,
-          responseTimeMs: elapsed,
-          submittedAt: now,
-        ),
-        transaction: transaction,
-      );
-
-      await Participant.db.updateRow(
-        session,
-        participant.copyWith(score: participant.score + earnedTotal),
-        transaction: transaction,
-      );
-    });
+      rethrow;
+    }
   }
 
   Future<QuestionReveal> getQuestionReveal(
@@ -191,8 +244,48 @@ class ScoringService {
       throw StateError('Question not found.');
     }
 
-    if (question.endedAt == null) {
-      throw StateError('The answer has not been revealed yet.');
+    final quiz = await Quiz.db.findById(session, question.quizId);
+    if (quiz == null || quiz.roomId != roomId) {
+      throw StateError('Quiz not found.');
+    }
+
+    final existingAnswer = await Answer.db.findFirstRow(
+      session,
+      where: (a) =>
+          a.quizId.equals(question.quizId) &
+          a.questionId.equals(questionId) &
+          a.participantId.equals(participantId),
+    );
+
+    final progress = await ParticipantQuizProgress.db.findFirstRow(
+      session,
+      where: (p) =>
+          p.quizId.equals(question.quizId) &
+          p.participantId.equals(participantId),
+    );
+
+    final now = DateTime.now().toUtc();
+    final isCurrentQuestionExpired =
+        progress != null &&
+        progress.currentQuestionId == questionId &&
+        progress.questionEndsAt != null &&
+        !now.isBefore(progress.questionEndsAt!.toUtc());
+
+    final allowed = canRevealQuestion(
+      questionEnded: question.endedAt != null,
+      quizEnded: quiz.status == 'ended',
+      hasSubmittedAnswer: existingAnswer != null,
+      progressCompleted: progress?.isCompleted ?? false,
+      progressPastQuestion:
+          progress != null &&
+          progress.currentQuestionIndex > question.orderIndex,
+      isCurrentQuestionExpired: isCurrentQuestionExpired,
+    );
+
+    if (!allowed) {
+      throw StateError(
+        'Submit your answer or wait for the timer to expire before revealing the answer.',
+      );
     }
 
     final correctIndex = question.correctOptionIndex;

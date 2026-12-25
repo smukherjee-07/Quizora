@@ -189,6 +189,7 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
           duration: Duration(seconds: 2),
         ),
       );
+      await _loadReveal(roomId, questionId);
     }
   }
 
@@ -441,7 +442,8 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
         if (answerState.errorMessage != null)
           _errorCard(answerState.errorMessage!, colorScheme),
 
-        if (answerState.reveal != null)
+        if (answerState.reveal != null &&
+            answerState.reveal!.questionId == questionId)
           _buildRevealCard(answerState.reveal!, colorScheme, textTheme),
 
         Row(
@@ -597,6 +599,15 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
           ),
 
         if (alreadySubmitted || isTimeUp) ...[
+          if (questionId != null &&
+              answerState.reveal?.questionId != questionId) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _loadReveal(roomId, questionId),
+              icon: const Icon(Icons.visibility_rounded),
+              label: const Text('Reveal Answer'),
+            ),
+          ],
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: quizState.isActionInProgress
