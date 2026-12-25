@@ -1,3 +1,7 @@
+answer:
+  - submitAnswer:
+  - getQuestionReveal:
+  - getFinalLeaderboard:
 quiz:
   - getAvailableGenres:
   - selectGenre:
@@ -6,6 +10,8 @@ quiz:
   - endQuiz:
   - getActiveQuiz:
   - getCurrentQuestion:
+  - getMyProgress:
+  - advanceMyQuestion:
 room:
   - createRoom:
   - joinRoom:

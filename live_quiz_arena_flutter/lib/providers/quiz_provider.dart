@@ -5,33 +5,43 @@ import 'package:live_quiz_arena_client/live_quiz_arena_client.dart';
 
 import '../core/serverpod_client.dart';
 
-/// Immutable state for Person 2's quiz genre selection and question flow.
 class QuizState {
   const QuizState({
     this.genres = const [],
     this.quiz,
     this.currentQuestion,
+    this.playerProgress,
     this.selectedGenre,
     this.questionCount = 5,
     this.timePerQuestionSeconds = 20,
     this.remainingSeconds = 0,
+    this.playerRemainingSeconds = 0,
     this.isLoadingGenres = false,
     this.isLoading = false,
     this.isActionInProgress = false,
+    this.isLoadingPlayerProgress = false,
     this.errorMessage,
     this.subscribedRoomId,
   });
 
   final List<String> genres;
   final Quiz? quiz;
+
+  // Legacy shared question. Kept for compatibility with existing screens.
   final Question? currentQuestion;
+
+  // Each participant has their own question and timer.
+  final PlayerQuizState? playerProgress;
+
   final String? selectedGenre;
   final int questionCount;
   final int timePerQuestionSeconds;
   final int remainingSeconds;
+  final int playerRemainingSeconds;
   final bool isLoadingGenres;
   final bool isLoading;
   final bool isActionInProgress;
+  final bool isLoadingPlayerProgress;
   final String? errorMessage;
   final int? subscribedRoomId;
 
@@ -39,11 +49,20 @@ class QuizState {
   bool get isQuizInProgress => quiz?.status == 'inProgress';
   bool get isQuizEnded => quiz?.status == 'ended';
   bool get isTimeUp => isQuizInProgress && remainingSeconds <= 0;
+  bool get isPlayerTimeUp => isQuizInProgress && playerRemainingSeconds <= 0;
 
-  bool get isLastQuestion {
-    final activeQuiz = quiz;
-    if (activeQuiz == null) return false;
-    return activeQuiz.currentQuestionIndex >= activeQuiz.totalQuestions - 1;
+  bool get isPlayerCompleted => playerProgress?.isCompleted ?? false;
+
+  bool get isLastPlayerQuestion {
+    final progress = playerProgress;
+    if (progress == null) return false;
+    return progress.currentQuestionIndex >= progress.totalQuestions - 1;
+  }
+
+  double get playerTimerProgress {
+    final total = playerProgress?.question?.timeLimitSeconds ?? 0;
+    if (total <= 0) return 0;
+    return (playerRemainingSeconds / total).clamp(0.0, 1.0);
   }
 
   double get timerProgress {
@@ -57,18 +76,22 @@ class QuizState {
     List<String>? genres,
     Quiz? quiz,
     Question? currentQuestion,
+    PlayerQuizState? playerProgress,
     String? selectedGenre,
     int? questionCount,
     int? timePerQuestionSeconds,
     int? remainingSeconds,
+    int? playerRemainingSeconds,
     bool? isLoadingGenres,
     bool? isLoading,
     bool? isActionInProgress,
+    bool? isLoadingPlayerProgress,
     String? errorMessage,
     int? subscribedRoomId,
     bool clearError = false,
     bool clearQuestion = false,
     bool clearQuiz = false,
+    bool clearPlayerProgress = false,
     bool clearSubscription = false,
   }) {
     return QuizState(
@@ -77,14 +100,21 @@ class QuizState {
       currentQuestion: clearQuestion
           ? null
           : (currentQuestion ?? this.currentQuestion),
+      playerProgress: clearPlayerProgress
+          ? null
+          : (playerProgress ?? this.playerProgress),
       selectedGenre: selectedGenre ?? this.selectedGenre,
       questionCount: questionCount ?? this.questionCount,
       timePerQuestionSeconds:
           timePerQuestionSeconds ?? this.timePerQuestionSeconds,
       remainingSeconds: remainingSeconds ?? this.remainingSeconds,
+      playerRemainingSeconds:
+          playerRemainingSeconds ?? this.playerRemainingSeconds,
       isLoadingGenres: isLoadingGenres ?? this.isLoadingGenres,
       isLoading: isLoading ?? this.isLoading,
       isActionInProgress: isActionInProgress ?? this.isActionInProgress,
+      isLoadingPlayerProgress:
+          isLoadingPlayerProgress ?? this.isLoadingPlayerProgress,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       subscribedRoomId: clearSubscription
           ? null
@@ -93,8 +123,6 @@ class QuizState {
   }
 }
 
-/// Manages genre loading, host quiz controls, real-time quiz events, and a
-/// server-synced countdown timer derived from `quiz.questionEndsAt`.
 class QuizNotifier extends StateNotifier<QuizState> {
   QuizNotifier() : super(const QuizState());
 
@@ -104,16 +132,18 @@ class QuizNotifier extends StateNotifier<QuizState> {
 
   StreamSubscription<RoomEvent>? _roomSubscription;
   Timer? _countdownTimer;
+  Timer? _playerCountdownTimer;
 
-  /// Loads available genres from the server question bank.
   Future<void> loadGenres() async {
     state = state.copyWith(isLoadingGenres: true, clearError: true);
+
     try {
       final genres = await client.quiz.getAvailableGenres();
       final nextSelected =
           state.selectedGenre ??
           state.quiz?.genre ??
           (genres.isNotEmpty ? genres.first : null);
+
       state = state.copyWith(
         genres: genres,
         selectedGenre: nextSelected,
@@ -127,15 +157,13 @@ class QuizNotifier extends StateNotifier<QuizState> {
     }
   }
 
-  /// Subscribes to P1's shared room stream (if needed) and recovers the
-  /// authoritative quiz and question state from PostgreSQL.
   Future<void> syncQuizState(int roomId) async {
     _ensureSubscribed(roomId);
     state = state.copyWith(isLoading: true, clearError: true);
 
     try {
       final quiz = await client.quiz.getActiveQuiz(roomId);
-      final question = (quiz != null && quiz.status == 'inProgress')
+      final question = quiz != null && quiz.status == 'inProgress'
           ? await client.quiz.getCurrentQuestion(roomId)
           : null;
 
@@ -152,6 +180,11 @@ class QuizNotifier extends StateNotifier<QuizState> {
       );
 
       _syncCountdownTimer(quiz);
+
+      if (quiz == null || quiz.status != 'inProgress') {
+        _stopPlayerCountdownTimer();
+        state = state.copyWith(clearPlayerProgress: true);
+      }
     } catch (e) {
       state = state.copyWith(
         isLoading: false,
@@ -160,22 +193,107 @@ class QuizNotifier extends StateNotifier<QuizState> {
     }
   }
 
-  /// Updates the host's local genre selection before saving to the server.
+  Future<void> syncPlayerProgress({
+    required int roomId,
+    required int participantId,
+    required String sessionToken,
+  }) async {
+    if (sessionToken.isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Participant session is unavailable. Rejoin the room.',
+      );
+      return;
+    }
+
+    if (state.quiz?.status != 'inProgress') return;
+
+    state = state.copyWith(
+      isLoadingPlayerProgress: true,
+      clearError: true,
+    );
+
+    try {
+      final progress = await client.quiz.getMyProgress(
+        roomId,
+        participantId,
+        sessionToken,
+      );
+
+      if (!mounted) return;
+
+      state = state.copyWith(
+        playerProgress: progress,
+        playerRemainingSeconds: 0,
+        isLoadingPlayerProgress: false,
+      );
+
+      _syncPlayerCountdown(progress);
+    } catch (e) {
+      if (!mounted) return;
+
+      state = state.copyWith(
+        isLoadingPlayerProgress: false,
+        errorMessage: 'Failed to load your question: $e',
+      );
+    }
+  }
+
+  Future<bool> advanceMyQuestion({
+    required int roomId,
+    required int participantId,
+    required String sessionToken,
+  }) async {
+    if (sessionToken.isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Participant session is unavailable. Rejoin the room.',
+      );
+      return false;
+    }
+
+    state = state.copyWith(isActionInProgress: true, clearError: true);
+
+    try {
+      final progress = await client.quiz.advanceMyQuestion(
+        roomId,
+        participantId,
+        sessionToken,
+      );
+
+      if (!mounted) return false;
+
+      state = state.copyWith(
+        playerProgress: progress,
+        isActionInProgress: false,
+      );
+
+      _syncPlayerCountdown(progress);
+      return true;
+    } catch (e) {
+      if (!mounted) return false;
+
+      state = state.copyWith(
+        isActionInProgress: false,
+        errorMessage: 'Could not advance your question: $e',
+      );
+      return false;
+    }
+  }
+
   void setDraftGenre(String genre) {
     state = state.copyWith(selectedGenre: genre, clearError: true);
   }
 
-  /// Updates the host's draft question count before saving to the server.
   void setDraftQuestionCount(int count) {
     state = state.copyWith(questionCount: count, clearError: true);
   }
 
-  /// Updates the host's draft timer duration before saving to the server.
   void setDraftTimePerQuestion(int seconds) {
-    state = state.copyWith(timePerQuestionSeconds: seconds, clearError: true);
+    state = state.copyWith(
+      timePerQuestionSeconds: seconds,
+      clearError: true,
+    );
   }
 
-  /// Saves the selected genre and seeds quiz questions on the server (host).
   Future<bool> selectGenre({
     required int roomId,
     required String hostToken,
@@ -189,6 +307,7 @@ class QuizNotifier extends StateNotifier<QuizState> {
     }
 
     state = state.copyWith(isActionInProgress: true, clearError: true);
+
     try {
       final quiz = await client.quiz.selectGenre(
         roomId,
@@ -200,16 +319,21 @@ class QuizNotifier extends StateNotifier<QuizState> {
       );
 
       _ensureSubscribed(roomId);
+
       state = state.copyWith(
         quiz: quiz,
         clearQuestion: true,
+        clearPlayerProgress: true,
         selectedGenre: quiz.genre,
         questionCount: quiz.totalQuestions,
         timePerQuestionSeconds: quiz.timePerQuestionSeconds,
         remainingSeconds: 0,
+        playerRemainingSeconds: 0,
         isActionInProgress: false,
       );
+
       _stopCountdownTimer();
+      _stopPlayerCountdownTimer();
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -220,7 +344,6 @@ class QuizNotifier extends StateNotifier<QuizState> {
     }
   }
 
-  /// Starts the pending quiz for [roomId] (host only).
   Future<bool> startQuiz({
     required int roomId,
     required String hostToken,
@@ -231,17 +354,21 @@ class QuizNotifier extends StateNotifier<QuizState> {
     }
 
     state = state.copyWith(isActionInProgress: true, clearError: true);
+
     try {
       final quiz = await client.quiz.startQuiz(roomId, hostToken);
       final question = await client.quiz.getCurrentQuestion(roomId);
 
       _ensureSubscribed(roomId);
+
       state = state.copyWith(
         quiz: quiz,
         currentQuestion: question,
         clearQuestion: question == null,
+        clearPlayerProgress: true,
         isActionInProgress: false,
       );
+
       _syncCountdownTimer(quiz);
       return true;
     } catch (e) {
@@ -253,43 +380,17 @@ class QuizNotifier extends StateNotifier<QuizState> {
     }
   }
 
-  /// Advances to the next question or ends the quiz after the last one (host).
+  // Legacy shared progression is intentionally not used by the question screen.
   Future<bool> nextQuestion({
     required int roomId,
     required String hostToken,
   }) async {
-    if (hostToken.isEmpty) {
-      state = state.copyWith(
-        errorMessage: 'Only the host can advance questions.',
-      );
-      return false;
-    }
-
-    state = state.copyWith(isActionInProgress: true, clearError: true);
-    try {
-      final quiz = await client.quiz.nextQuestion(roomId, hostToken);
-      final question = quiz.status == 'inProgress'
-          ? await client.quiz.getCurrentQuestion(roomId)
-          : null;
-
-      state = state.copyWith(
-        quiz: quiz,
-        currentQuestion: question,
-        clearQuestion: question == null,
-        isActionInProgress: false,
-      );
-      _syncCountdownTimer(quiz);
-      return true;
-    } catch (e) {
-      state = state.copyWith(
-        isActionInProgress: false,
-        errorMessage: 'Failed to advance question: $e',
-      );
-      return false;
-    }
+    state = state.copyWith(
+      errorMessage: 'Questions now advance independently for each participant.',
+    );
+    return false;
   }
 
-  /// Ends the active or pending quiz (host only).
   Future<bool> endQuiz({
     required int roomId,
     required String hostToken,
@@ -300,15 +401,21 @@ class QuizNotifier extends StateNotifier<QuizState> {
     }
 
     state = state.copyWith(isActionInProgress: true, clearError: true);
+
     try {
       final quiz = await client.quiz.endQuiz(roomId, hostToken);
+
       state = state.copyWith(
         quiz: quiz,
         clearQuestion: true,
+        clearPlayerProgress: true,
         remainingSeconds: 0,
+        playerRemainingSeconds: 0,
         isActionInProgress: false,
       );
+
       _stopCountdownTimer();
+      _stopPlayerCountdownTimer();
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -323,11 +430,11 @@ class QuizNotifier extends StateNotifier<QuizState> {
     state = state.copyWith(clearError: true);
   }
 
-  /// Cancels active stream/timer subscriptions and clears quiz state.
   Future<void> reset() async {
     await _roomSubscription?.cancel();
     _roomSubscription = null;
     _stopCountdownTimer();
+    _stopPlayerCountdownTimer();
     state = const QuizState();
   }
 
@@ -338,6 +445,7 @@ class QuizNotifier extends StateNotifier<QuizState> {
 
     _roomSubscription?.cancel();
     state = state.copyWith(subscribedRoomId: roomId);
+
     _roomSubscription = client.room
         .watchRoom(roomId)
         .listen(
@@ -357,11 +465,12 @@ class QuizNotifier extends StateNotifier<QuizState> {
   Future<void> _refreshFromEvent(int roomId) async {
     try {
       final quiz = await client.quiz.getActiveQuiz(roomId);
-      final question = (quiz != null && quiz.status == 'inProgress')
+      final question = quiz != null && quiz.status == 'inProgress'
           ? await client.quiz.getCurrentQuestion(roomId)
           : null;
 
       if (!mounted) return;
+
       state = state.copyWith(
         quiz: quiz,
         clearQuiz: quiz == null,
@@ -369,7 +478,13 @@ class QuizNotifier extends StateNotifier<QuizState> {
         clearQuestion: question == null,
         selectedGenre: quiz?.genre ?? state.selectedGenre,
       );
+
       _syncCountdownTimer(quiz);
+
+      if (quiz == null || quiz.status != 'inProgress') {
+        _stopPlayerCountdownTimer();
+        state = state.copyWith(clearPlayerProgress: true);
+      }
     } catch (e) {
       if (!mounted) return;
       state = state.copyWith(errorMessage: 'Failed to sync quiz update: $e');
@@ -378,20 +493,50 @@ class QuizNotifier extends StateNotifier<QuizState> {
 
   void _syncCountdownTimer(Quiz? quiz) {
     _stopCountdownTimer();
+
     final endsAt = quiz?.questionEndsAt?.toUtc();
+
     if (quiz == null || quiz.status != 'inProgress' || endsAt == null) {
       state = state.copyWith(remainingSeconds: 0);
       return;
     }
 
     _updateRemainingSeconds(endsAt);
-    _countdownTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (!mounted) {
-        _stopCountdownTimer();
-        return;
-      }
-      _updateRemainingSeconds(endsAt);
-    });
+
+    _countdownTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) {
+        if (!mounted) {
+          _stopCountdownTimer();
+          return;
+        }
+        _updateRemainingSeconds(endsAt);
+      },
+    );
+  }
+
+  void _syncPlayerCountdown(PlayerQuizState progress) {
+    _stopPlayerCountdownTimer();
+
+    final endsAt = progress.questionEndsAt?.toUtc();
+
+    if (progress.isCompleted || progress.question == null || endsAt == null) {
+      state = state.copyWith(playerRemainingSeconds: 0);
+      return;
+    }
+
+    _updatePlayerRemainingSeconds(endsAt);
+
+    _playerCountdownTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) {
+        if (!mounted) {
+          _stopPlayerCountdownTimer();
+          return;
+        }
+        _updatePlayerRemainingSeconds(endsAt);
+      },
+    );
   }
 
   void _updateRemainingSeconds(DateTime endsAtUtc) {
@@ -401,9 +546,19 @@ class QuizNotifier extends StateNotifier<QuizState> {
     if (seconds != state.remainingSeconds) {
       state = state.copyWith(remainingSeconds: seconds);
     }
-    if (seconds <= 0) {
-      _stopCountdownTimer();
+
+    if (seconds <= 0) _stopCountdownTimer();
+  }
+
+  void _updatePlayerRemainingSeconds(DateTime endsAtUtc) {
+    final diffMs = endsAtUtc.difference(DateTime.now().toUtc()).inMilliseconds;
+    final seconds = diffMs <= 0 ? 0 : (diffMs / 1000).ceil();
+
+    if (seconds != state.playerRemainingSeconds) {
+      state = state.copyWith(playerRemainingSeconds: seconds);
     }
+
+    if (seconds <= 0) _stopPlayerCountdownTimer();
   }
 
   void _stopCountdownTimer() {
@@ -411,10 +566,16 @@ class QuizNotifier extends StateNotifier<QuizState> {
     _countdownTimer = null;
   }
 
+  void _stopPlayerCountdownTimer() {
+    _playerCountdownTimer?.cancel();
+    _playerCountdownTimer = null;
+  }
+
   @override
   void dispose() {
     _roomSubscription?.cancel();
     _stopCountdownTimer();
+    _stopPlayerCountdownTimer();
     super.dispose();
   }
 }

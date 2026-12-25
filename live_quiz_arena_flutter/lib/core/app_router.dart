@@ -3,16 +3,12 @@ import 'package:go_router/go_router.dart';
 
 import '../features/genre/genre_selection_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/genre/genre_selection_screen.dart';
+import '../features/question/question_screen.dart';
 import '../features/join/join_room_screen.dart';
 import '../features/lobby/lobby_screen.dart';
 import '../features/question/question_screen.dart';
 
-/// Shared application routes.
-///
-/// Person 1 owns `/`, `/join`, and `/lobby/:roomCode`.
-/// Person 2 owns `/genre/:roomCode` and `/question/:roomCode`, registered here
-/// in coordination with Person 1.
-/// Person 3 will register result/leaderboard routes in coordination with Person 1.
 class AppRoutes {
   static const home = '/';
   static const join = '/join';

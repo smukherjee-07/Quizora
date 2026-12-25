@@ -1,0 +1,18 @@
+﻿class: ParticipantQuizProgress
+table: participant_quiz_progress
+fields:
+  quizId: int
+  roomId: int
+  participantId: int
+  currentQuestionIndex: int
+  currentQuestionId: int?
+  questionStartedAt: DateTime?
+  questionEndsAt: DateTime?
+  isCompleted: bool
+  completedAt: DateTime?
+indexes:
+  participant_quiz_progress_unique_idx:
+    fields: quizId, participantId
+    unique: true
+  participant_quiz_progress_room_idx:
+    fields: roomId
