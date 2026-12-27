@@ -1,3 +1,4 @@
+﻿import 'ai_question_service.dart';
 import 'dart:convert';
 
 import 'package:serverpod/serverpod.dart';
@@ -152,22 +153,34 @@ class QuizService {
         );
       }
 
+      final aiDrafts = await AiQuestionService().generateQuestions(
+        genre: normalizedGenre,
+        count: templates.length,
+      );
+
       for (var i = 0; i < templates.length; i++) {
         final tpl = templates[i];
+        final aiDraft = i < aiDrafts.length ? aiDrafts[i] : null;
+        final promptText = aiDraft?.prompt ?? tpl.prompt;
+        final optionList = aiDraft?.options ?? tpl.options;
+        final correctIdx =
+            aiDraft?.correctOptionIndex ?? tpl.correctOptionIndex;
+        final explanationText = aiDraft?.explanation ?? tpl.explanation;
+        final questionSource = aiDraft != null ? 'gemini' : tpl.source;
         await Question.db.insertRow(
           session,
           Question(
             quizId: quiz.id!,
             roomId: roomId,
             orderIndex: i,
-            genre: tpl.genre,
-            prompt: tpl.prompt,
-            options: tpl.options,
-            correctOptionIndex: tpl.correctOptionIndex,
-            explanation: tpl.explanation,
+            genre: normalizedGenre,
+            prompt: promptText,
+            options: optionList,
+            correctOptionIndex: correctIdx,
+            explanation: explanationText,
             timeLimitSeconds: timePerQuestionSeconds,
             points: tpl.points,
-            source: tpl.source,
+            source: questionSource,
             shownAt: null,
             endedAt: null,
           ),
