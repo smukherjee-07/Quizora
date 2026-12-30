@@ -26,6 +26,8 @@ class QuizState {
     this.isLoadingPlayerProgress = false,
     this.errorMessage,
     this.subscribedRoomId,
+    this.lastGenreSavedAt,
+    this.lastStreamSyncTick = 0,
   });
 
   final List<String> genres;
@@ -52,6 +54,8 @@ class QuizState {
   final bool isLoadingPlayerProgress;
   final String? errorMessage;
   final int? subscribedRoomId;
+  final DateTime? lastGenreSavedAt;
+  final int lastStreamSyncTick;
 
   bool get isQuizPending => quiz?.status == 'pending';
   bool get isQuizInProgress => quiz?.status == 'inProgress';
@@ -100,11 +104,14 @@ class QuizState {
     bool? isLoadingPlayerProgress,
     String? errorMessage,
     int? subscribedRoomId,
+    DateTime? lastGenreSavedAt,
+    int? lastStreamSyncTick,
     bool clearError = false,
     bool clearQuestion = false,
     bool clearQuiz = false,
     bool clearPlayerProgress = false,
     bool clearSubscription = false,
+    bool clearGenreSaved = false,
   }) {
     return QuizState(
       genres: genres ?? this.genres,
@@ -135,6 +142,10 @@ class QuizState {
       subscribedRoomId: clearSubscription
           ? null
           : (subscribedRoomId ?? this.subscribedRoomId),
+      lastGenreSavedAt: clearGenreSaved
+          ? null
+          : (lastGenreSavedAt ?? this.lastGenreSavedAt),
+      lastStreamSyncTick: lastStreamSyncTick ?? this.lastStreamSyncTick,
     );
   }
 }
@@ -377,6 +388,7 @@ class QuizNotifier extends StateNotifier<QuizState> {
         playerRemainingSeconds: 0,
         isActionInProgress: false,
         isSavingGenre: false,
+        lastGenreSavedAt: DateTime.now(),
       );
 
       _stopCountdownTimer();
@@ -492,6 +504,10 @@ class QuizNotifier extends StateNotifier<QuizState> {
     state = const QuizState();
   }
 
+  void clearGenreSavedFlag() {
+    state = state.copyWith(clearGenreSaved: true);
+  }
+
   void _ensureSubscribed(int roomId) {
     if (state.subscribedRoomId == roomId && _roomSubscription != null) {
       return;
@@ -504,9 +520,13 @@ class QuizNotifier extends StateNotifier<QuizState> {
         .watchRoom(roomId)
         .listen(
           (event) {
-            if (event.eventType == eventQuizStarted ||
+            if (event.eventType == eventQuizEnded) {
+              _refreshFromEvent(roomId, isQuizEnded: true);
+            } else if (event.eventType == eventQuizStarted ||
                 event.eventType == eventQuestionShown ||
-                event.eventType == eventQuizEnded) {
+                event.eventType == 'leaderboardUpdated' ||
+                event.eventType == 'answerSubmitted' ||
+                event.eventType == 'scoreUpdated') {
               _refreshFromEvent(roomId);
             }
           },
@@ -516,7 +536,7 @@ class QuizNotifier extends StateNotifier<QuizState> {
         );
   }
 
-  Future<void> _refreshFromEvent(int roomId) async {
+  Future<void> _refreshFromEvent(int roomId, {bool isQuizEnded = false}) async {
     try {
       final quiz = await client.quiz.getActiveQuiz(roomId);
       final question = quiz != null && quiz.status == 'inProgress'
@@ -531,13 +551,21 @@ class QuizNotifier extends StateNotifier<QuizState> {
         currentQuestion: question,
         clearQuestion: question == null,
         selectedGenre: quiz?.genre ?? state.selectedGenre,
+        lastStreamSyncTick: state.lastStreamSyncTick + 1,
       );
 
       _syncCountdownTimer(quiz);
 
-      if (quiz == null || quiz.status != 'inProgress') {
+      if (isQuizEnded || quiz == null || quiz.status != 'inProgress') {
         _stopPlayerCountdownTimer();
         state = state.copyWith(clearPlayerProgress: true);
+      }
+      if (isQuizEnded || quiz?.status == 'ended') {
+        await _roomSubscription?.cancel();
+        _roomSubscription = null;
+        if (mounted) {
+          state = state.copyWith(clearSubscription: true);
+        }
       }
     } catch (e) {
       if (!mounted) return;

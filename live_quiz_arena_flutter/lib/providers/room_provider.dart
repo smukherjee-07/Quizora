@@ -453,17 +453,94 @@ class RoomNotifier extends StateNotifier<RoomState> {
     state = state.copyWith(clearError: true);
   }
 
+  /// Clears persisted session storage, cancels the active `watchRoom` stream,
+  /// and resets local room state without issuing a `leaveRoom` RPC (used when
+  /// a quiz or room has already ended).
+  Future<void> cleanupSessionAndStreams() async {
+    await _roomSubscription?.cancel();
+    _roomSubscription = null;
+    await _storage.clear();
+    if (!mounted) return;
+    state = state.copyWith(
+      clearRoom: true,
+      clearSavedSession: true,
+      clearError: true,
+    );
+  }
+
+  /// Cancels the active `watchRoom` stream and clears persisted storage while
+  /// keeping in-memory auth tokens long enough to display the Final Leaderboard.
+  Future<void> closeStreamAndClearStorage() async {
+    await _roomSubscription?.cancel();
+    _roomSubscription = null;
+    await _storage.clear();
+    if (!mounted) return;
+    state = state.copyWith(clearSavedSession: true);
+  }
+
+  /// Immediately updates a participant's score in local state so the live
+  /// leaderboard reflects points before the next server fetch completes.
+  void updateParticipantScore(int participantId, int totalScore) {
+    final updated = state.participants.map((p) {
+      if (p.id == participantId) {
+        return p.copyWith(score: totalScore);
+      }
+      return p;
+    }).toList();
+
+    final current = state.currentParticipant;
+    state = state.copyWith(
+      participants: updated,
+      currentParticipant: current?.id == participantId
+          ? current!.copyWith(score: totalScore)
+          : current,
+    );
+  }
+
+  /// Refreshes only the participants list (including live scores) for the
+  /// active room without waiting on room detail metadata.
+  Future<void> refreshParticipants() async {
+    final roomId = state.room?.id;
+    if (roomId == null) return;
+    try {
+      final participants = await client.room.getParticipants(roomId);
+      if (!mounted) return;
+      final currentId = state.currentParticipant?.id;
+      final matched = currentId == null
+          ? null
+          : participants.where((p) => p.id == currentId).firstOrNull;
+      state = state.copyWith(
+        participants: participants,
+        currentParticipant: matched != null && state.currentParticipant != null
+            ? matched.copyWith(
+                sessionToken: state.currentParticipant!.sessionToken,
+              )
+            : state.currentParticipant,
+      );
+    } catch (_) {
+      // Keep last known standings if a background poll transiently fails.
+    }
+  }
+
   void _subscribeToRoom(int roomId) {
     _roomSubscription?.cancel();
     _roomSubscription = client.room
         .watchRoom(roomId)
         .listen(
           (event) {
-            if (event.eventType == 'playerJoined' ||
-                event.eventType == 'playerLeft' ||
-                event.eventType == 'roomStarted' ||
-                event.eventType == 'roomEnded') {
+            if (event.eventType == 'roomEnded') {
+              closeStreamAndClearStorage();
               refreshLobby();
+            } else if (event.eventType == 'playerJoined' ||
+                event.eventType == 'playerLeft' ||
+                event.eventType == 'roomStarted') {
+              refreshLobby();
+            } else if (event.eventType == 'leaderboardUpdated' ||
+                event.eventType == 'answerSubmitted' ||
+                event.eventType == 'scoreUpdated' ||
+                event.eventType == 'questionShown' ||
+                event.eventType == 'quizStarted') {
+              refreshParticipants();
             }
           },
           onError: (Object error) {
