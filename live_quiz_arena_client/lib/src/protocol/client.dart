@@ -104,8 +104,9 @@ class EndpointQuiz extends _isc.EndpointRef {
         {},
       );
 
-  /// Selects (or updates) the quiz genre and seeds a pending quiz for [roomId]
-  /// (host only, strictly while the room status is `waiting`).
+  /// Selects (or updates) a preset or custom quiz genre (2-60 chars) and seeds
+  /// a locked pending quiz for [roomId] (host only, strictly while the room
+  /// status is `waiting`).
   ///
   /// Does not start the quiz or change `room.status`.
   _ida.Future<_idf0805y.Quiz> selectGenre(
@@ -114,6 +115,8 @@ class EndpointQuiz extends _isc.EndpointRef {
     String genre, {
     required int questionCount,
     required int timePerQuestionSeconds,
+    required String difficulty,
+    String? customContext,
   }) => caller.callServerEndpoint<_idf0805y.Quiz>(
     'quiz',
     'selectGenre',
@@ -123,6 +126,8 @@ class EndpointQuiz extends _isc.EndpointRef {
       'genre': genre,
       'questionCount': questionCount,
       'timePerQuestionSeconds': timePerQuestionSeconds,
+      'difficulty': difficulty,
+      'customContext': customContext,
     },
   );
 

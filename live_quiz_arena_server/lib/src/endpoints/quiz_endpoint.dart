@@ -13,8 +13,9 @@ class QuizEndpoint extends Endpoint {
     return _quizService.getAvailableGenres();
   }
 
-  /// Selects (or updates) the quiz genre and seeds a pending quiz for [roomId]
-  /// (host only, strictly while the room status is `waiting`).
+  /// Selects (or updates) a preset or custom quiz genre (2-60 chars) and seeds
+  /// a locked pending quiz for [roomId] (host only, strictly while the room
+  /// status is `waiting`).
   ///
   /// Does not start the quiz or change `room.status`.
   Future<Quiz> selectGenre(
@@ -24,20 +25,25 @@ class QuizEndpoint extends Endpoint {
     String genre, {
     int questionCount = QuizService.defaultQuestionCount,
     int timePerQuestionSeconds = QuizService.defaultTimePerQuestionSeconds,
+    String difficulty = QuizService.defaultDifficulty,
+    String? customContext,
   }) {
     if (hostToken.trim().isEmpty) {
       throw StateError('Only the room host can select a quiz genre.');
     }
-    if (genre.trim().isEmpty) {
-      throw ArgumentError('Please choose a valid quiz genre.');
+    final cleanedGenre = genre.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleanedGenre.length < 2 || cleanedGenre.length > 60) {
+      throw ArgumentError('Genre must be between 2 and 60 characters.');
     }
     return _quizService.selectGenre(
       session,
       roomId,
       hostToken,
-      genre,
+      cleanedGenre,
       questionCount: questionCount,
       timePerQuestionSeconds: timePerQuestionSeconds,
+      difficulty: difficulty,
+      customContext: customContext,
     );
   }
 

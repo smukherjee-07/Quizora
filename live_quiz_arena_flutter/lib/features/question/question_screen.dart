@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:live_quiz_arena_client/live_quiz_arena_client.dart';
 
+import '../../core/app_theme.dart';
 import '../../providers/answer_provider.dart';
 import '../../providers/quiz_provider.dart';
 import '../../providers/room_provider.dart';
@@ -13,11 +14,13 @@ class QuestionScreen extends ConsumerStatefulWidget {
     required this.roomCode,
     this.onQuizEnded,
     this.onBackToLobby,
+    this.onBackToHome,
   });
 
   final String roomCode;
   final VoidCallback? onQuizEnded;
   final VoidCallback? onBackToLobby;
+  final VoidCallback? onBackToHome;
 
   @override
   ConsumerState<QuestionScreen> createState() => _QuestionScreenState();
@@ -51,6 +54,8 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
 
     final quiz = ref.read(quizProvider).quiz;
     if (quiz?.status == 'ended' && quiz?.id != null) {
+      await ref.read(roomProvider.notifier).clearPersistedSession();
+      if (!mounted) return;
       await _loadLeaderboard(roomId, quiz!.id!);
       return;
     }
@@ -256,6 +261,7 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
       }
 
       if (next.quiz?.status == 'ended' && previous?.quiz?.status != 'ended') {
+        ref.read(roomProvider.notifier).clearPersistedSession();
         final quizId = next.quiz?.id;
         if (quizId != null && roomId != null) {
           _loadLeaderboard(roomId, quizId);
@@ -279,7 +285,12 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'Quiz | ${room?.code ?? widget.roomCode.toUpperCase()}',
+          'Quiz • ${room?.code ?? widget.roomCode.toUpperCase()}',
+        ),
+        leading: IconButton(
+          tooltip: 'Back to Home',
+          onPressed: widget.onBackToHome ?? widget.onBackToLobby,
+          icon: const Icon(Icons.arrow_back_rounded),
         ),
         actions: [
           if (roomId != null)
@@ -427,12 +438,29 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
     final alreadySubmitted =
         progress.selectedOptionIndex != null ||
         (questionId != null && answerState.hasSubmitted(questionId));
+    final revealForThisQuestion =
+        answerState.reveal != null &&
+            answerState.reveal!.questionId == questionId
+        ? answerState.reveal
+        : null;
+    final quizoraColors = context.quizoraColors;
 
     final isTimeUp = quizState.isPlayerTimeUp;
-    final isUrgent = quizState.playerRemainingSeconds <= 5;
-    final timerColor = isTimeUp || isUrgent
-        ? colorScheme.error
+    final remaining = quizState.playerRemainingSeconds;
+    final timerRatio = quizState.playerTimerProgress;
+    final isCritical = isTimeUp || remaining <= 5;
+    final isWarning = !isCritical && (remaining <= 10 || timerRatio <= 0.5);
+    final timerColor = isCritical
+        ? quizoraColors.wrong
+        : isWarning
+        ? quizoraColors.warning
         : colorScheme.primary;
+    final timerBg = isCritical
+        ? quizoraColors.wrongContainer
+        : isWarning
+        ? quizoraColors.warningContainer
+        : colorScheme.primaryContainer;
+
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -442,29 +470,57 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
         if (answerState.errorMessage != null)
           _errorCard(answerState.errorMessage!, colorScheme),
 
-        if (answerState.reveal != null &&
-            answerState.reveal!.questionId == questionId)
-          _buildRevealCard(answerState.reveal!, colorScheme, textTheme),
+        if (revealForThisQuestion != null)
+          _buildRevealCard(
+            revealForThisQuestion,
+            colorScheme,
+            textTheme,
+            submittedIndex: progress.selectedOptionIndex ?? _selectedOption,
+          ),
 
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Chip(
-              avatar: const Icon(Icons.category_rounded, size: 16),
-              label: Text(_formatGenreTitle(quiz.genre)),
+            Flexible(
+              child: Chip(
+                avatar: const Icon(Icons.category_rounded, size: 16),
+                label: Text(
+                  _formatGenreTitle(quiz.genre),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ),
+            const SizedBox(width: 8),
             Text(
               'Question ${progress.currentQuestionIndex + 1} of ${progress.totalQuestions}',
-              style: textTheme.labelLarge,
+              style: textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            Chip(
-              avatar: Icon(Icons.timer_rounded, size: 16, color: timerColor),
-              label: Text(
-                isTimeUp ? "Time's up" : '${quizState.playerRemainingSeconds}s',
-                style: TextStyle(
-                  color: timerColor,
-                  fontWeight: FontWeight.bold,
+            const SizedBox(width: 8),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: timerBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: timerColor.withValues(alpha: 0.4),
                 ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.timer_rounded, size: 16, color: timerColor),
+                  const SizedBox(width: 4),
+                  Text(
+                    isTimeUp ? "Time's up" : '${remaining}s',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: timerColor,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -474,84 +530,224 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
 
         ClipRRect(
           borderRadius: BorderRadius.circular(8),
-          child: LinearProgressIndicator(
-            value: quizState.playerTimerProgress,
-            minHeight: 8,
-            color: timerColor,
-            backgroundColor: colorScheme.surfaceContainerHighest,
+          child: TweenAnimationBuilder<double>(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOut,
+            tween: Tween<double>(end: timerRatio),
+            builder: (context, value, _) {
+              return LinearProgressIndicator(
+                value: value,
+                minHeight: 8,
+                color: timerColor,
+                backgroundColor: colorScheme.surfaceContainerHighest,
+              );
+            },
           ),
         ),
 
         const SizedBox(height: 20),
 
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${question.points} points',
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  question.prompt,
-                  style: textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 300),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            final offsetTween = Tween<Offset>(
+              begin: const Offset(0.06, 0),
+              end: Offset.zero,
+            );
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: offsetTween.animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: Column(
+            key: ValueKey(
+              'question-block-${question.id ?? progress.currentQuestionIndex}',
             ),
-          ),
-        ).animate().fadeIn(duration: 250.ms),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${question.points} pts',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSecondaryContainer,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        question.prompt,
+                        style: textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
 
-        const SizedBox(height: 16),
+              const SizedBox(height: 16),
 
-        Text(
-          alreadySubmitted ? 'Answer submitted' : 'Choose your answer',
-          style: textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
+              Text(
+                alreadySubmitted ? 'Answer submitted' : 'Choose your answer',
+                style: textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              ...List.generate(question.options.length, (index) {
+                final label = index < _optionLabels.length
+                    ? _optionLabels[index]
+                    : '${index + 1}';
+
+                final isSelected =
+                    (progress.selectedOptionIndex ?? _selectedOption) == index;
+                final isCorrectRevealed =
+                    revealForThisQuestion != null &&
+                    revealForThisQuestion.correctOptionIndex == index;
+                final isWrongSelection =
+                    revealForThisQuestion != null &&
+                    isSelected &&
+                    revealForThisQuestion.correctOptionIndex != index;
+
+                final Color tileBg;
+                final Color borderColor;
+                final Color badgeBg;
+                final Color badgeFg;
+                final IconData? trailingIcon;
+                final Color? trailingColor;
+
+                if (isCorrectRevealed) {
+                  tileBg = quizoraColors.correctContainer;
+                  borderColor = quizoraColors.correct;
+                  badgeBg = quizoraColors.correct;
+                  badgeFg = Colors.white;
+                  trailingIcon = Icons.check_circle_rounded;
+                  trailingColor = quizoraColors.correct;
+                } else if (isWrongSelection) {
+                  tileBg = quizoraColors.wrongContainer;
+                  borderColor = quizoraColors.wrong;
+                  badgeBg = quizoraColors.wrong;
+                  badgeFg = Colors.white;
+                  trailingIcon = Icons.cancel_rounded;
+                  trailingColor = quizoraColors.wrong;
+                } else if (isSelected) {
+                  tileBg = colorScheme.primaryContainer;
+                  borderColor = colorScheme.primary;
+                  badgeBg = colorScheme.primary;
+                  badgeFg = colorScheme.onPrimary;
+                  trailingIcon = Icons.check_circle_rounded;
+                  trailingColor = colorScheme.primary;
+                } else {
+                  tileBg = colorScheme.surface;
+                  borderColor = colorScheme.outlineVariant;
+                  badgeBg = colorScheme.surfaceContainerHighest;
+                  badgeFg = colorScheme.onSurfaceVariant;
+                  trailingIcon = null;
+                  trailingColor = null;
+                }
+
+                final canTap =
+                    !alreadySubmitted && !isTimeUp && !answerState.isSubmitting;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    decoration: BoxDecoration(
+                      color: tileBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: borderColor,
+                        width:
+                            isSelected || isCorrectRevealed || isWrongSelection
+                            ? 2
+                            : 1,
+                      ),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: !canTap
+                            ? null
+                            : () => setState(() => _selectedOption = index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                width: 34,
+                                height: 34,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: badgeBg,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  label,
+                                  style: textTheme.labelLarge?.copyWith(
+                                    color: badgeFg,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Text(
+                                  question.options[index],
+                                  style: textTheme.bodyLarge?.copyWith(
+                                    fontWeight: isSelected || isCorrectRevealed
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                  ),
+                                ),
+                              ),
+                              if (trailingIcon != null) ...[
+                                const SizedBox(width: 8),
+                                Icon(trailingIcon, color: trailingColor),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
           ),
         ),
-
-        const SizedBox(height: 10),
-
-        ...List.generate(question.options.length, (index) {
-          final label = index < _optionLabels.length
-              ? _optionLabels[index]
-              : '${index + 1}';
-
-          final selected = _selectedOption == index;
-
-          return Card(
-            color: selected ? colorScheme.primaryContainer : null,
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              enabled:
-                  !alreadySubmitted && !isTimeUp && !answerState.isSubmitting,
-              onTap: () {
-                setState(() => _selectedOption = index);
-              },
-              leading: CircleAvatar(
-                backgroundColor: selected
-                    ? colorScheme.primary
-                    : colorScheme.primaryContainer,
-                foregroundColor: selected
-                    ? colorScheme.onPrimary
-                    : colorScheme.onPrimaryContainer,
-                child: Text(label),
-              ),
-              title: Text(question.options[index]),
-              trailing: selected
-                  ? Icon(Icons.check_circle, color: colorScheme.primary)
-                  : null,
-            ),
-          ).animate().fadeIn(delay: (50 * index).ms);
-        }),
 
         const SizedBox(height: 10),
 
@@ -573,7 +769,10 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
                 ? const SizedBox(
                     height: 18,
                     width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
                 : const Icon(Icons.send_rounded),
             label: Text(
@@ -581,20 +780,28 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
             ),
           )
         else
-          const Card(
+          Card(
+            color: quizoraColors.correctContainer,
             child: ListTile(
-              leading: Icon(Icons.check_circle, color: Colors.green),
-              title: Text('Your answer has been recorded'),
-              subtitle: Text('You cannot submit another answer.'),
+              leading: Icon(
+                Icons.check_circle_rounded,
+                color: quizoraColors.correct,
+              ),
+              title: const Text('Your answer has been recorded'),
+              subtitle: const Text('You cannot submit another answer.'),
             ),
           ),
 
         if (isTimeUp && !alreadySubmitted)
-          const Card(
+          Card(
+            color: quizoraColors.warningContainer,
             child: ListTile(
-              leading: Icon(Icons.timer_off),
-              title: Text("Time's up"),
-              subtitle: Text('You can now move to your next question.'),
+              leading: Icon(
+                Icons.timer_off_rounded,
+                color: quizoraColors.warning,
+              ),
+              title: const Text("Time's up"),
+              subtitle: const Text('You can now move to your next question.'),
             ),
           ),
 
@@ -617,7 +824,10 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
                 ? const SizedBox(
                     height: 18,
                     width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
                 : const Icon(Icons.arrow_forward_rounded),
             label: Text(
@@ -744,17 +954,28 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
   Widget _buildRevealCard(
     QuestionReveal reveal,
     ColorScheme colorScheme,
-    TextTheme textTheme,
-  ) {
+    TextTheme textTheme, {
+    int? submittedIndex,
+  }) {
+    final quizoraColors = context.quizoraColors;
     final correctIndex = reveal.correctOptionIndex;
     final correctAnswer =
         correctIndex >= 0 && correctIndex < reveal.options.length
         ? reveal.options[correctIndex]
         : 'Correct answer unavailable';
+    final wasWrong = submittedIndex != null && submittedIndex != correctIndex;
+    final accentColor = wasWrong ? quizoraColors.wrong : quizoraColors.correct;
+    final bgColor = wasWrong
+        ? quizoraColors.wrongContainer
+        : quizoraColors.correctContainer;
 
     return Card(
-      color: colorScheme.secondaryContainer,
+      color: bgColor,
       margin: const EdgeInsets.only(bottom: 18),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: accentColor.withValues(alpha: 0.45)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -763,16 +984,16 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
             Row(
               children: [
                 Icon(
-                  Icons.check_circle_rounded,
-                  color: colorScheme.onSecondaryContainer,
+                  wasWrong ? Icons.cancel_rounded : Icons.check_circle_rounded,
+                  color: accentColor,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Correct Answer Revealed',
+                    wasWrong ? 'Not quite right' : 'Correct Answer Revealed',
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: colorScheme.onSecondaryContainer,
+                      color: colorScheme.onSurface,
                     ),
                   ),
                 ),
@@ -783,7 +1004,7 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
               reveal.prompt,
               style: textTheme.bodyLarge?.copyWith(
                 fontWeight: FontWeight.w600,
-                color: colorScheme.onSecondaryContainer,
+                color: colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 12),
@@ -793,11 +1014,14 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
               decoration: BoxDecoration(
                 color: colorScheme.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colorScheme.primary),
+                border: Border.all(color: quizoraColors.correct),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.check_circle, color: colorScheme.primary),
+                  Icon(
+                    Icons.check_circle_rounded,
+                    color: quizoraColors.correct,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -818,14 +1042,14 @@ class _QuestionScreenState extends ConsumerState<QuestionScreen> {
                 'Explanation',
                 style: textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.bold,
-                  color: colorScheme.onSecondaryContainer,
+                  color: colorScheme.onSurface,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 reveal.explanation!,
                 style: TextStyle(
-                  color: colorScheme.onSecondaryContainer,
+                  color: colorScheme.onSurface,
                 ),
               ),
             ],

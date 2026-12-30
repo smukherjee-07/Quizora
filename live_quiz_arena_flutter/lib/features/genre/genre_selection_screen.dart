@@ -2,25 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/app_theme.dart';
 import '../../providers/quiz_provider.dart';
 import '../../providers/room_provider.dart';
 
-/// Genre selection screen for Person 2's quiz flow.
+/// Genre selection screen supporting preset genres, custom topics (2-60 chars),
+/// difficulty, and optional Gemini focus notes.
 ///
-/// Hosts pick and save a genre, question count, and timer duration while the
-/// room remains in `waiting` status, then return to the lobby to start the
-/// quiz. Players see a read-only waiting view.
+/// Hosts save settings while the room remains in `waiting` status and return
+/// to the lobby to start the quiz. The AppBar back button returns to Home
+/// without leaving the room.
 class GenreSelectionScreen extends ConsumerStatefulWidget {
   const GenreSelectionScreen({
     super.key,
     required this.roomCode,
     this.onGenreSaved,
     this.onBackToLobby,
+    this.onBackToHome,
   });
 
   final String roomCode;
   final VoidCallback? onGenreSaved;
   final VoidCallback? onBackToLobby;
+  final VoidCallback? onBackToHome;
 
   @override
   ConsumerState<GenreSelectionScreen> createState() =>
@@ -28,8 +32,13 @@ class GenreSelectionScreen extends ConsumerStatefulWidget {
 }
 
 class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
-  static const _questionCountOptions = [3, 5];
+  static const _questionCountOptions = [3, 5, 8, 10];
   static const _timerOptions = [10, 15, 20, 30, 45];
+  static const _difficultyOptions = ['easy', 'medium', 'hard'];
+
+  final _customGenreController = TextEditingController();
+  final _contextController = TextEditingController();
+  bool _controllersInitialized = false;
 
   @override
   void initState() {
@@ -43,6 +52,29 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
         notifier.syncQuizState(roomId);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _customGenreController.dispose();
+    _contextController.dispose();
+    super.dispose();
+  }
+
+  void _syncControllersOnce(QuizState quizState) {
+    if (_controllersInitialized) return;
+    _controllersInitialized = true;
+
+    final currentGenre = quizState.selectedGenre ?? quizState.quiz?.genre ?? '';
+    final isPreset = quizState.genres.any(
+      (g) => g.toLowerCase() == currentGenre.toLowerCase(),
+    );
+    if (currentGenre.isNotEmpty && !isPreset) {
+      _customGenreController.text = currentGenre;
+    }
+    if (quizState.customContext.isNotEmpty) {
+      _contextController.text = quizState.customContext;
+    }
   }
 
   String _formatGenreTitle(String genre) {
@@ -59,21 +91,17 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
       case 'history':
         return Icons.account_balance_rounded;
       default:
-        return Icons.quiz_rounded;
+        return Icons.auto_awesome_rounded;
     }
   }
 
-  String _genreDescription(String genre) {
-    switch (genre.toLowerCase()) {
-      case 'science':
-        return 'Space, chemistry, biology, and physics essentials.';
-      case 'technology':
-        return 'Networking, data structures, databases, and Git.';
-      case 'history':
-        return 'Milestones, ancient wonders, and world trade routes.';
-      default:
-        return 'Curated multiplayer trivia questions.';
+  String? _validateGenre(String raw) {
+    final trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (trimmed.isEmpty) return null;
+    if (trimmed.length < 2 || trimmed.length > 60) {
+      return 'Custom genre must be 2 to 60 characters';
     }
+    return null;
   }
 
   @override
@@ -88,26 +116,30 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
     final textTheme = Theme.of(context).textTheme;
     final effectiveCode = room?.code ?? widget.roomCode.toUpperCase();
 
+    if (quizState.genres.isNotEmpty) {
+      _syncControllersOnce(quizState);
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text('Select Genre • $effectiveCode'),
-        leading: widget.onBackToLobby == null
-            ? null
-            : IconButton(
-                tooltip: 'Back to Lobby',
-                onPressed: widget.onBackToLobby,
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
+        leading: IconButton(
+          tooltip: 'Back to Home',
+          onPressed: widget.onBackToHome ?? widget.onBackToLobby,
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: () {
-              final notifier = ref.read(quizProvider.notifier);
-              notifier.loadGenres();
-              if (roomId != null) {
-                notifier.syncQuizState(roomId);
-              }
-            },
+            onPressed: quizState.isSavingGenre
+                ? null
+                : () {
+                    final notifier = ref.read(quizProvider.notifier);
+                    notifier.loadGenres();
+                    if (roomId != null) {
+                      notifier.syncQuizState(roomId);
+                    }
+                  },
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -149,51 +181,52 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
         icon: Icons.meeting_room_outlined,
         title: 'Room not loaded',
         message:
-            'Join or create a room from the Lobby before selecting a quiz.',
+            'Join or create a room from the Home screen before selecting a quiz.',
         colorScheme: colorScheme,
         textTheme: textTheme,
+        actionLabel: widget.onBackToHome != null ? 'Back to Home' : null,
+        onAction: widget.onBackToHome,
       );
     }
 
-    if (quizState.genres.isEmpty) {
-      return _buildEmptyCard(
-        icon: Icons.category_outlined,
-        title: 'No genres available',
-        message:
-            quizState.errorMessage ??
-            'No quiz genres were returned by the server.',
-        colorScheme: colorScheme,
-        textTheme: textTheme,
-        actionLabel: 'Retry',
-        onAction: () => ref.read(quizProvider.notifier).loadGenres(),
-      );
-    }
-
+    final quizoraColors = context.quizoraColors;
     final activeQuiz = quizState.quiz;
     final roomStatus = ref.watch(roomProvider).room?.status ?? 'waiting';
     final canEditGenre =
         isHost && roomStatus == 'waiting' && !quizState.isQuizInProgress;
-    final selectedGenre = quizState.selectedGenre ?? activeQuiz?.genre;
+    final isBusy = quizState.isActionInProgress || quizState.isSavingGenre;
+
+    final customText = _customGenreController.text.trim();
+    final customError = _validateGenre(customText);
+    final effectiveGenre = customText.isNotEmpty
+        ? customText.replaceAll(RegExp(r'\s+'), ' ')
+        : (quizState.selectedGenre ?? activeQuiz?.genre ?? '');
+    final canSave =
+        canEditGenre &&
+        !isBusy &&
+        customError == null &&
+        effectiveGenre.length >= 2 &&
+        effectiveGenre.length <= 60;
 
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         if (quizState.errorMessage != null) ...[
           Card(
-            color: colorScheme.errorContainer,
+            color: quizoraColors.wrongContainer,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
                   Icon(
                     Icons.error_outline_rounded,
-                    color: colorScheme.onErrorContainer,
+                    color: quizoraColors.wrong,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       quizState.errorMessage!,
-                      style: TextStyle(color: colorScheme.onErrorContainer),
+                      style: TextStyle(color: quizoraColors.wrong),
                     ),
                   ),
                   IconButton(
@@ -202,7 +235,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                         ref.read(quizProvider.notifier).clearError(),
                     icon: Icon(
                       Icons.close_rounded,
-                      color: colorScheme.onErrorContainer,
+                      color: quizoraColors.wrong,
                     ),
                   ),
                 ],
@@ -215,7 +248,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
           Card(
             color: colorScheme.secondaryContainer,
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               child: Row(
                 children: [
                   Icon(
@@ -245,14 +278,14 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
           const SizedBox(height: 16),
         ],
         Text(
-          isHost ? 'Choose a genre' : 'Quiz genre',
+          isHost ? 'Choose or create a genre' : 'Quiz genre',
           style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 4),
         Text(
           isHost
               ? (canEditGenre
-                    ? 'Choose a genre and settings, then return to the lobby to start the quiz.'
+                    ? 'Pick a preset or enter any custom topic, then return to the lobby to start the quiz.'
                     : 'Quiz genre can only be changed while the room is waiting.')
               : 'Waiting for the host to pick a genre and start the quiz from the lobby.',
           style: textTheme.bodyMedium?.copyWith(
@@ -260,62 +293,123 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        ...quizState.genres.map((genre) {
-          final isSelected = selectedGenre == genre;
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            color: isSelected ? colorScheme.primaryContainer : null,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: !canEditGenre || quizState.isActionInProgress
-                  ? null
-                  : () => ref.read(quizProvider.notifier).setDraftGenre(genre),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: isSelected
-                          ? colorScheme.primary
-                          : colorScheme.surfaceContainerHighest,
-                      foregroundColor: isSelected
-                          ? colorScheme.onPrimary
-                          : colorScheme.onSurfaceVariant,
-                      child: Icon(_genreIcon(genre)),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _formatGenreTitle(genre),
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _genreDescription(genre),
-                            style: textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (isSelected)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        color: colorScheme.primary,
-                      ),
-                  ],
+        if (quizState.genres.isNotEmpty) ...[
+          Text(
+            'Preset genres',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: quizState.genres.map((genre) {
+              final isSelected =
+                  customText.isEmpty &&
+                  (quizState.selectedGenre?.toLowerCase() ==
+                      genre.toLowerCase());
+              return ChoiceChip(
+                avatar: Icon(
+                  _genreIcon(genre),
+                  size: 18,
+                  color: isSelected
+                      ? colorScheme.onPrimaryContainer
+                      : colorScheme.onSurfaceVariant,
                 ),
-              ),
-            ),
-          ).animate().fadeIn(duration: 220.ms);
-        }),
+                label: Text(_formatGenreTitle(genre)),
+                selected: isSelected,
+                selectedColor: colorScheme.primaryContainer,
+                onSelected: !canEditGenre || isBusy
+                    ? null
+                    : (_) {
+                        setState(() {
+                          _customGenreController.clear();
+                        });
+                        ref.read(quizProvider.notifier).setDraftGenre(genre);
+                      },
+              );
+            }).toList(),
+          ).animate().fadeIn(duration: 200.ms),
+          const SizedBox(height: 18),
+        ],
         if (isHost) ...[
+          Text(
+            'Custom genre or topic',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _customGenreController,
+            enabled: canEditGenre && !isBusy,
+            maxLength: 60,
+            decoration: InputDecoration(
+              hintText: 'e.g. Dart Async, Indian History, System Design',
+              prefixIcon: const Icon(Icons.auto_awesome_rounded),
+              errorText: customError,
+              suffixIcon: customText.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear custom topic',
+                      onPressed: isBusy
+                          ? null
+                          : () {
+                              setState(() {
+                                _customGenreController.clear();
+                              });
+                            },
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+            ),
+            onChanged: (value) {
+              setState(() {});
+              final trimmed = value.trim();
+              if (trimmed.isNotEmpty) {
+                ref.read(quizProvider.notifier).setDraftGenre(trimmed);
+              }
+            },
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Focus notes for AI (optional)',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _contextController,
+            enabled: canEditGenre && !isBusy,
+            minLines: 2,
+            maxLines: 3,
+            maxLength: 300,
+            decoration: const InputDecoration(
+              hintText:
+                  'e.g. Include code output questions, focus on Riverpod & REST APIs...',
+              prefixIcon: Icon(Icons.notes_rounded),
+            ),
+            onChanged: (value) {
+              ref.read(quizProvider.notifier).setDraftCustomContext(value);
+            },
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Difficulty',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: _difficultyOptions.map((diff) {
+              final selected = quizState.difficulty == diff;
+              return ChoiceChip(
+                label: Text(_formatGenreTitle(diff)),
+                selected: selected,
+                selectedColor: colorScheme.primaryContainer,
+                onSelected: !canEditGenre || isBusy
+                    ? null
+                    : (_) => ref
+                          .read(quizProvider.notifier)
+                          .setDraftDifficulty(diff),
+              );
+            }).toList(),
+          ),
           const SizedBox(height: 16),
           Text(
             'Questions',
@@ -324,11 +418,13 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: _questionCountOptions.map((count) {
               return ChoiceChip(
                 label: Text('$count questions'),
                 selected: quizState.questionCount == count,
-                onSelected: !canEditGenre || quizState.isActionInProgress
+                selectedColor: colorScheme.primaryContainer,
+                onSelected: !canEditGenre || isBusy
                     ? null
                     : (_) => ref
                           .read(quizProvider.notifier)
@@ -344,11 +440,13 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: _timerOptions.map((seconds) {
               return ChoiceChip(
                 label: Text('${seconds}s'),
                 selected: quizState.timePerQuestionSeconds == seconds,
-                onSelected: !canEditGenre || quizState.isActionInProgress
+                selectedColor: colorScheme.primaryContainer,
+                onSelected: !canEditGenre || isBusy
                     ? null
                     : (_) => ref
                           .read(quizProvider.notifier)
@@ -358,10 +456,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
           ),
           const SizedBox(height: 24),
           FilledButton.icon(
-            onPressed:
-                !canEditGenre ||
-                    quizState.isActionInProgress ||
-                    selectedGenre == null
+            onPressed: !canSave
                 ? null
                 : () async {
                     final ok = await ref
@@ -369,7 +464,8 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                         .selectGenre(
                           roomId: roomId,
                           hostToken: hostToken,
-                          genre: selectedGenre,
+                          genre: effectiveGenre,
+                          customContext: _contextController.text,
                         );
                     if (!ok || !mounted) return;
                     await ref.read(roomProvider.notifier).refreshLobby();
@@ -377,29 +473,34 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Genre saved: ${_formatGenreTitle(selectedGenre)}',
+                          'Genre saved: ${_formatGenreTitle(effectiveGenre)}',
                         ),
                       ),
                     );
                     (widget.onGenreSaved ?? widget.onBackToLobby)?.call();
                   },
-            icon: quizState.isActionInProgress
+            icon: quizState.isSavingGenre
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
                 : const Icon(Icons.save_rounded),
-            label: const Text('Save Genre & Return to Lobby'),
+            label: Text(
+              quizState.isSavingGenre
+                  ? 'Generating & Saving...'
+                  : 'Save Genre & Return to Lobby',
+            ),
           ),
           if (widget.onBackToLobby != null) ...[
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: quizState.isActionInProgress
-                  ? null
-                  : widget.onBackToLobby,
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Cancel'),
+              onPressed: isBusy ? null : widget.onBackToLobby,
+              icon: const Icon(Icons.meeting_room_outlined),
+              label: const Text('Back to Lobby'),
             ),
           ],
         ] else ...[
@@ -419,7 +520,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                     child: Text(
                       activeQuiz != null
                           ? 'Host picked ${_formatGenreTitle(activeQuiz.genre)}. '
-                                'Starting soon...'
+                                'Starting soon from the lobby...'
                           : 'Waiting for the host to save a genre...',
                       style: textTheme.bodyMedium,
                     ),
@@ -470,7 +571,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: onAction,
-                  icon: const Icon(Icons.refresh_rounded),
+                  icon: const Icon(Icons.arrow_back_rounded),
                   label: Text(actionLabel),
                 ),
               ],

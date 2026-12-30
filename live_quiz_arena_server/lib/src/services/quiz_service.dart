@@ -1,9 +1,10 @@
-﻿import 'ai_question_service.dart';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:serverpod/serverpod.dart';
 
 import '../generated/protocol.dart';
+import 'ai_question_service.dart';
 import 'question_bank.dart';
 import 'room_service.dart';
 
@@ -22,9 +23,16 @@ class QuizService {
   static const String eventQuizEnded = 'quizEnded';
 
   static const int defaultQuestionCount = 5;
+  static const int minQuestionCount = 1;
+  static const int maxQuestionCount = 15;
   static const int defaultTimePerQuestionSeconds = 20;
   static const int minTimePerQuestionSeconds = 5;
   static const int maxTimePerQuestionSeconds = 120;
+  static const String defaultDifficulty = 'medium';
+  static const int maxCustomContextLength = 300;
+  static const Set<String> allowedDifficulties = {'easy', 'medium', 'hard'};
+
+  final Random _random = Random.secure();
 
   /// Returns the supported quiz genres.
   List<String> getAvailableGenres() => QuestionBank.availableGenres;
@@ -50,11 +58,13 @@ class QuizService {
     return room;
   }
 
-  /// Selects or updates the quiz genre for a room before the quiz begins.
+  /// Selects or updates the quiz genre (preset or custom, 2-60 chars) for a
+  /// room before the quiz begins.
   ///
-  /// Creates (or replaces) the room's pending [Quiz] and seeds its [Question]
-  /// rows inside a single database transaction. Updates `room.selectedGenre`
-  /// as reserved for P2 in `docs/database_schema.md`.
+  /// Generates Gemini AI questions outside the database transaction (with
+  /// strict validation and safe fallback to [QuestionBank]), then locks the
+  /// final ordered question set inside a short transaction so every participant
+  /// in the room receives identical questions and order.
   Future<Quiz> selectGenre(
     Session session,
     int roomId,
@@ -62,11 +72,13 @@ class QuizService {
     String genre, {
     int questionCount = defaultQuestionCount,
     int timePerQuestionSeconds = defaultTimePerQuestionSeconds,
+    String difficulty = defaultDifficulty,
+    String? customContext,
   }) async {
-    final normalizedGenre = QuestionBank.normalizeGenre(genre);
-    if (!QuestionBank.hasGenre(normalizedGenre)) {
+    final storedGenre = QuestionBank.validateAndFormatGenre(genre);
+    if (questionCount < minQuestionCount || questionCount > maxQuestionCount) {
       throw ArgumentError(
-        'Unknown genre "$genre". Available genres: ${QuestionBank.availableGenres.join(', ')}.',
+        'Question count must be between $minQuestionCount and $maxQuestionCount.',
       );
     }
     if (timePerQuestionSeconds < minTimePerQuestionSeconds ||
@@ -76,10 +88,101 @@ class QuizService {
       );
     }
 
-    final templates = QuestionBank.getQuestionsForGenre(
-      normalizedGenre,
-      limit: questionCount,
+    final normalizedDifficulty = difficulty.trim().toLowerCase();
+    if (!allowedDifficulties.contains(normalizedDifficulty)) {
+      throw ArgumentError(
+        'Difficulty must be one of: ${allowedDifficulties.join(', ')}.',
+      );
+    }
+
+    final trimmedContext = customContext?.trim();
+    final safeContext = (trimmedContext == null || trimmedContext.isEmpty)
+        ? null
+        : (trimmedContext.length > maxCustomContextLength
+              ? trimmedContext.substring(0, maxCustomContextLength)
+              : trimmedContext);
+
+    // Pre-validate host & room state before spending time on an external AI call.
+    final precheckRoom = await _requireHost(session, roomId, hostToken);
+    if (precheckRoom.status != RoomService.statusWaiting) {
+      throw StateError(
+        'Genre can only be selected while the room is waiting (current status: "${precheckRoom.status}").',
+      );
+    }
+    final precheckActive = await Quiz.db.findFirstRow(
+      session,
+      where: (q) => q.roomId.equals(roomId) & q.status.equals(statusInProgress),
     );
+    if (precheckActive != null) {
+      throw StateError('Cannot change genre while a quiz is in progress.');
+    }
+
+    // Generate per-room randomized questions outside the DB transaction.
+    final seed =
+        ((roomId * 31) ^
+            DateTime.now().toUtc().millisecondsSinceEpoch ^
+            _random.nextInt(1 << 20)) &
+        0x7fffffff;
+
+    final aiDrafts = await AiQuestionService().generateQuestions(
+      roomId: roomId,
+      genre: storedGenre,
+      count: questionCount,
+      difficulty: normalizedDifficulty,
+      customContext: safeContext,
+    );
+
+    final fallbackTemplates = QuestionBank.getFallbackQuestions(
+      genre: storedGenre,
+      limit: questionCount,
+      seed: seed,
+    );
+
+    final resolvedQuestions =
+        <
+          ({
+            String prompt,
+            List<String> options,
+            int correctOptionIndex,
+            String explanation,
+            int points,
+            String source,
+          })
+        >[];
+    final seenPrompts = <String>{};
+
+    for (final draft in aiDrafts) {
+      if (resolvedQuestions.length >= questionCount) break;
+      if (seenPrompts.add(draft.prompt.toLowerCase())) {
+        resolvedQuestions.add((
+          prompt: draft.prompt,
+          options: draft.options,
+          correctOptionIndex: draft.correctOptionIndex,
+          explanation: draft.explanation,
+          points: 100,
+          source: 'gemini',
+        ));
+      }
+    }
+
+    for (final tpl in fallbackTemplates) {
+      if (resolvedQuestions.length >= questionCount) break;
+      if (seenPrompts.add(tpl.prompt.toLowerCase())) {
+        resolvedQuestions.add((
+          prompt: tpl.prompt,
+          options: tpl.options,
+          correctOptionIndex: tpl.correctOptionIndex,
+          explanation: tpl.explanation,
+          points: tpl.points,
+          source: tpl.source,
+        ));
+      }
+    }
+
+    if (resolvedQuestions.isEmpty) {
+      throw StateError('Unable to prepare questions for "$storedGenre".');
+    }
+
     final now = DateTime.now().toUtc();
 
     return session.db.transaction((transaction) async {
@@ -122,8 +225,8 @@ class QuizService {
         quiz = await Quiz.db.updateRow(
           session,
           existingPending.copyWith(
-            genre: normalizedGenre,
-            totalQuestions: templates.length,
+            genre: storedGenre,
+            totalQuestions: resolvedQuestions.length,
             currentQuestionIndex: -1,
             currentQuestionId: null,
             timePerQuestionSeconds: timePerQuestionSeconds,
@@ -137,9 +240,9 @@ class QuizService {
           session,
           Quiz(
             roomId: roomId,
-            genre: normalizedGenre,
+            genre: storedGenre,
             status: statusPending,
-            totalQuestions: templates.length,
+            totalQuestions: resolvedQuestions.length,
             currentQuestionIndex: -1,
             currentQuestionId: null,
             timePerQuestionSeconds: timePerQuestionSeconds,
@@ -153,34 +256,22 @@ class QuizService {
         );
       }
 
-      final aiDrafts = await AiQuestionService().generateQuestions(
-        genre: normalizedGenre,
-        count: templates.length,
-      );
-
-      for (var i = 0; i < templates.length; i++) {
-        final tpl = templates[i];
-        final aiDraft = i < aiDrafts.length ? aiDrafts[i] : null;
-        final promptText = aiDraft?.prompt ?? tpl.prompt;
-        final optionList = aiDraft?.options ?? tpl.options;
-        final correctIdx =
-            aiDraft?.correctOptionIndex ?? tpl.correctOptionIndex;
-        final explanationText = aiDraft?.explanation ?? tpl.explanation;
-        final questionSource = aiDraft != null ? 'gemini' : tpl.source;
+      for (var i = 0; i < resolvedQuestions.length; i++) {
+        final item = resolvedQuestions[i];
         await Question.db.insertRow(
           session,
           Question(
             quizId: quiz.id!,
             roomId: roomId,
             orderIndex: i,
-            genre: normalizedGenre,
-            prompt: promptText,
-            options: optionList,
-            correctOptionIndex: correctIdx,
-            explanation: explanationText,
+            genre: storedGenre,
+            prompt: item.prompt,
+            options: item.options,
+            correctOptionIndex: item.correctOptionIndex,
+            explanation: item.explanation,
             timeLimitSeconds: timePerQuestionSeconds,
-            points: tpl.points,
-            source: questionSource,
+            points: item.points,
+            source: item.source,
             shownAt: null,
             endedAt: null,
           ),
@@ -190,7 +281,7 @@ class QuizService {
 
       await Room.db.updateRow(
         session,
-        room.copyWith(selectedGenre: normalizedGenre),
+        room.copyWith(selectedGenre: storedGenre),
         transaction: transaction,
       );
 
@@ -242,7 +333,7 @@ class QuizService {
       if (pendingQuiz == null) {
         throw StateError('Select a genre before starting the quiz.');
       }
-      if (pendingQuiz.genre !=
+      if (QuestionBank.normalizeGenre(pendingQuiz.genre) !=
           QuestionBank.normalizeGenre(room.selectedGenre!)) {
         throw StateError(
           'Selected room genre does not match the prepared quiz. Please save the genre again.',

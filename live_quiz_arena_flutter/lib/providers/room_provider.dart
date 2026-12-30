@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:live_quiz_arena_client/live_quiz_arena_client.dart';
 
+import '../core/room_session_storage.dart';
 import '../core/serverpod_client.dart';
 
-/// Immutable state for Person 1's room & lobby flow.
+/// Immutable state for Person 1's room & lobby flow, including persisted
+/// session metadata for accidental-back and refresh rejoin.
 class RoomState {
   const RoomState({
     this.room,
@@ -13,6 +15,9 @@ class RoomState {
     this.participants = const [],
     this.hostToken,
     this.sessionToken,
+    this.savedSession,
+    this.isCheckingSavedSession = false,
+    this.isRejoining = false,
     this.isLoading = false,
     this.errorMessage,
   });
@@ -22,10 +27,19 @@ class RoomState {
   final List<Participant> participants;
   final String? hostToken;
   final String? sessionToken;
+  final StoredRoomSession? savedSession;
+  final bool isCheckingSavedSession;
+  final bool isRejoining;
   final bool isLoading;
   final String? errorMessage;
 
   bool get isHost => hostToken != null && hostToken!.isNotEmpty;
+
+  bool get hasRejoinableSession {
+    final saved = savedSession;
+    return saved != null &&
+        (saved.roomStatus == null || saved.roomStatus != 'ended');
+  }
 
   RoomState copyWith({
     Room? room,
@@ -33,10 +47,14 @@ class RoomState {
     List<Participant>? participants,
     String? hostToken,
     String? sessionToken,
+    StoredRoomSession? savedSession,
+    bool? isCheckingSavedSession,
+    bool? isRejoining,
     bool? isLoading,
     String? errorMessage,
     bool clearError = false,
     bool clearRoom = false,
+    bool clearSavedSession = false,
   }) {
     return RoomState(
       room: clearRoom ? null : (room ?? this.room),
@@ -46,6 +64,12 @@ class RoomState {
       participants: clearRoom ? const [] : (participants ?? this.participants),
       hostToken: clearRoom ? null : (hostToken ?? this.hostToken),
       sessionToken: clearRoom ? null : (sessionToken ?? this.sessionToken),
+      savedSession: clearSavedSession
+          ? null
+          : (savedSession ?? this.savedSession),
+      isCheckingSavedSession:
+          isCheckingSavedSession ?? this.isCheckingSavedSession,
+      isRejoining: isRejoining ?? this.isRejoining,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
@@ -53,9 +77,179 @@ class RoomState {
 }
 
 class RoomNotifier extends StateNotifier<RoomState> {
-  RoomNotifier() : super(const RoomState());
+  RoomNotifier({RoomSessionStorage? storage})
+    : _storage = storage ?? RoomSessionStorage(),
+      super(const RoomState());
 
+  final RoomSessionStorage _storage;
   StreamSubscription<RoomEvent>? _roomSubscription;
+
+  /// Loads any persisted active room session and validates its current status
+  /// against the server. Clears storage automatically if the room has ended
+  /// or no longer exists.
+  Future<void> checkSavedSession() async {
+    if (state.isCheckingSavedSession) return;
+
+    state = state.copyWith(isCheckingSavedSession: true);
+    try {
+      final stored = await _storage.load();
+      if (stored == null) {
+        if (!mounted) return;
+        state = state.copyWith(
+          isCheckingSavedSession: false,
+          clearSavedSession: true,
+        );
+        return;
+      }
+
+      final latestRoom = await client.room.getRoomDetails(stored.roomCode);
+      if (!mounted) return;
+
+      if (latestRoom == null ||
+          latestRoom.id != stored.roomId ||
+          latestRoom.status == 'ended') {
+        await _storage.clear();
+        if (!mounted) return;
+        state = state.copyWith(
+          isCheckingSavedSession: false,
+          clearSavedSession: true,
+        );
+        return;
+      }
+
+      final updatedStored = stored.copyWith(roomStatus: latestRoom.status);
+      await _storage.save(updatedStored);
+      if (!mounted) return;
+
+      state = state.copyWith(
+        savedSession: updatedStored,
+        isCheckingSavedSession: false,
+      );
+    } catch (_) {
+      // Keep any locally saved session visible if the network temporarily fails.
+      final fallback = await _storage.load();
+      if (!mounted) return;
+      state = state.copyWith(
+        savedSession: fallback,
+        isCheckingSavedSession: false,
+      );
+    }
+  }
+
+  /// Restores the saved room session from the backend and re-subscribes to
+  /// real-time room updates. Returns the latest [Room] on success so callers
+  /// can route to Lobby (`waiting`) or QuestionScreen (`inProgress`).
+  Future<Room?> rejoinSavedRoom() async {
+    final stored = state.savedSession ?? await _storage.load();
+    if (stored == null) {
+      state = state.copyWith(clearSavedSession: true);
+      return null;
+    }
+
+    state = state.copyWith(isRejoining: true, clearError: true);
+    try {
+      final latestRoom = await client.room.getRoomDetails(stored.roomCode);
+      if (latestRoom == null || latestRoom.id != stored.roomId) {
+        await _storage.clear();
+        if (!mounted) return null;
+        state = state.copyWith(
+          isRejoining: false,
+          clearSavedSession: true,
+          clearRoom: true,
+          errorMessage: 'That room is no longer available.',
+        );
+        return null;
+      }
+
+      if (latestRoom.status == 'ended') {
+        await _storage.clear();
+        if (!mounted) return null;
+        state = state.copyWith(
+          isRejoining: false,
+          clearSavedSession: true,
+          clearRoom: true,
+          errorMessage: 'That room has already ended.',
+        );
+        return null;
+      }
+
+      final participants = await client.room.getParticipants(latestRoom.id!);
+      final matchedParticipant = participants
+          .where((p) => p.id == stored.participantId)
+          .firstOrNull;
+
+      if (matchedParticipant == null && !stored.isHost) {
+        await _storage.clear();
+        if (!mounted) return null;
+        state = state.copyWith(
+          isRejoining: false,
+          clearSavedSession: true,
+          clearRoom: true,
+          errorMessage: 'You are no longer registered in that room.',
+        );
+        return null;
+      }
+
+      final restoredParticipant =
+          (matchedParticipant ??
+                  Participant(
+                    id: stored.participantId,
+                    roomId: latestRoom.id!,
+                    displayName: stored.displayName ?? 'Player',
+                    sessionToken: stored.sessionToken,
+                    isHost: stored.isHost,
+                    isConnected: true,
+                    score: 0,
+                    joinedAt: DateTime.now().toUtc(),
+                  ))
+              .copyWith(sessionToken: stored.sessionToken);
+
+      final effectiveRoom = stored.isHost && stored.hostToken != null
+          ? latestRoom.copyWith(hostToken: stored.hostToken!)
+          : latestRoom;
+
+      final updatedStored = stored.copyWith(
+        roomStatus: latestRoom.status,
+        displayName: restoredParticipant.displayName,
+      );
+      await _storage.save(updatedStored);
+      if (!mounted) return null;
+
+      state = state.copyWith(
+        room: effectiveRoom,
+        currentParticipant: restoredParticipant,
+        participants: participants,
+        hostToken: stored.isHost ? stored.hostToken : null,
+        sessionToken: stored.sessionToken,
+        savedSession: updatedStored,
+        isRejoining: false,
+      );
+
+      _subscribeToRoom(latestRoom.id!);
+      return effectiveRoom;
+    } catch (e) {
+      if (!mounted) return null;
+      state = state.copyWith(
+        isRejoining: false,
+        errorMessage: 'Could not rejoin room: $e',
+      );
+      return null;
+    }
+  }
+
+  /// Dismisses the Rejoin banner on Home and clears persisted session metadata
+  /// locally (does not remove the participant from the backend room).
+  Future<void> dismissSavedSession() async {
+    await _storage.clear();
+    if (!mounted) return;
+    state = state.copyWith(clearSavedSession: true, clearError: true);
+  }
+
+  Future<void> clearPersistedSession() async {
+    await _storage.clear();
+    if (!mounted) return;
+    state = state.copyWith(clearSavedSession: true);
+  }
 
   Future<String?> createRoom(String hostName) async {
     state = state.copyWith(isLoading: true, clearError: true);
@@ -66,11 +260,26 @@ class RoomNotifier extends StateNotifier<RoomState> {
           .where((p) => p.id == createdRoom.hostParticipantId)
           .firstOrNull;
 
+      final stored = StoredRoomSession(
+        roomId: createdRoom.id!,
+        roomCode: createdRoom.code,
+        participantId:
+            hostParticipant?.id ?? createdRoom.hostParticipantId ?? 0,
+        sessionToken: createdRoom.hostToken,
+        isHost: true,
+        hostToken: createdRoom.hostToken,
+        displayName: hostParticipant?.displayName ?? hostName.trim(),
+        roomStatus: createdRoom.status,
+      );
+      await _storage.save(stored);
+
       state = state.copyWith(
         room: createdRoom,
         currentParticipant: hostParticipant,
         participants: participants,
         hostToken: createdRoom.hostToken,
+        sessionToken: createdRoom.hostToken,
+        savedSession: stored,
         isLoading: false,
       );
 
@@ -95,11 +304,23 @@ class RoomNotifier extends StateNotifier<RoomState> {
       }
       final participants = await client.room.getParticipants(room.id!);
 
+      final stored = StoredRoomSession(
+        roomId: room.id!,
+        roomCode: room.code,
+        participantId: participant.id ?? 0,
+        sessionToken: participant.sessionToken,
+        isHost: false,
+        displayName: participant.displayName,
+        roomStatus: room.status,
+      );
+      await _storage.save(stored);
+
       state = state.copyWith(
         room: room,
         currentParticipant: participant,
         participants: participants,
         sessionToken: participant.sessionToken,
+        savedSession: stored,
         isLoading: false,
       );
 
@@ -121,11 +342,33 @@ class RoomNotifier extends StateNotifier<RoomState> {
     try {
       final latestRoom = await client.room.getRoomDetails(room.code);
       final participants = await client.room.getParticipants(room.id!);
+      final effectiveRoom = latestRoom ?? room;
+
+      if (effectiveRoom.status == 'ended') {
+        await _storage.clear();
+        if (!mounted) return;
+        state = state.copyWith(
+          room: effectiveRoom,
+          participants: participants,
+          clearSavedSession: true,
+        );
+        return;
+      }
+
+      StoredRoomSession? nextSaved = state.savedSession;
+      if (nextSaved != null && nextSaved.roomId == effectiveRoom.id) {
+        nextSaved = nextSaved.copyWith(roomStatus: effectiveRoom.status);
+        await _storage.save(nextSaved);
+      }
+
+      if (!mounted) return;
       state = state.copyWith(
-        room: latestRoom ?? room,
+        room: effectiveRoom,
         participants: participants,
+        savedSession: nextSaved,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(errorMessage: e.toString());
     }
   }
@@ -141,7 +384,17 @@ class RoomNotifier extends StateNotifier<RoomState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final updated = await client.room.startRoom(room!.id!, hostToken);
-      state = state.copyWith(room: updated, isLoading: false);
+      final nextSaved = state.savedSession?.copyWith(
+        roomStatus: updated.status,
+      );
+      if (nextSaved != null) {
+        await _storage.save(nextSaved);
+      }
+      state = state.copyWith(
+        room: updated,
+        savedSession: nextSaved,
+        isLoading: false,
+      );
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
@@ -158,7 +411,12 @@ class RoomNotifier extends StateNotifier<RoomState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final updated = await client.room.endRoom(room!.id!, hostToken);
-      state = state.copyWith(room: updated, isLoading: false);
+      await _storage.clear();
+      state = state.copyWith(
+        room: updated,
+        clearSavedSession: true,
+        isLoading: false,
+      );
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
@@ -183,7 +441,12 @@ class RoomNotifier extends StateNotifier<RoomState> {
       }
     }
 
-    state = state.copyWith(clearRoom: true, clearError: true);
+    await _storage.clear();
+    state = state.copyWith(
+      clearRoom: true,
+      clearSavedSession: true,
+      clearError: true,
+    );
   }
 
   void clearError() {

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app_router.dart';
+import '../../core/app_theme.dart';
 import '../../providers/quiz_provider.dart';
 import '../../providers/room_provider.dart';
 
@@ -45,6 +46,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
     final room = roomState.room;
     final participants = roomState.participants;
     final colorScheme = Theme.of(context).colorScheme;
+    final quizoraColors = context.quizoraColors;
     final textTheme = Theme.of(context).textTheme;
 
     final effectiveCode = room?.code ?? widget.roomCode.toUpperCase();
@@ -55,12 +57,13 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
         savedGenre != null &&
         savedGenre.trim().isNotEmpty &&
         pendingQuiz != null;
+    final isBusy =
+        roomState.isLoading ||
+        quizState.isActionInProgress ||
+        quizState.isSavingGenre ||
+        quizState.isStartingQuiz;
     final canStartQuiz =
-        status == 'waiting' &&
-        hasSelectedGenre &&
-        room?.id != null &&
-        !roomState.isLoading &&
-        !quizState.isActionInProgress;
+        status == 'waiting' && hasSelectedGenre && room?.id != null && !isBusy;
 
     _ensureQuizSynced(room?.id);
 
@@ -72,11 +75,30 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
           context.go('${AppRoutes.question}/$effectiveCode');
         }
       }
+      if (next.isQuizEnded && !(previous?.isQuizEnded ?? false)) {
+        ref.read(roomProvider.notifier).clearPersistedSession();
+      }
     });
+
+    final statusBg = status == 'waiting'
+        ? colorScheme.primaryContainer
+        : status == 'inProgress'
+        ? quizoraColors.correctContainer
+        : quizoraColors.wrongContainer;
+    final statusFg = status == 'waiting'
+        ? colorScheme.primary
+        : status == 'inProgress'
+        ? quizoraColors.correct
+        : quizoraColors.wrong;
 
     return Scaffold(
       appBar: AppBar(
         title: Text('Lobby • $effectiveCode'),
+        leading: IconButton(
+          tooltip: 'Back to Home',
+          onPressed: () => context.go(AppRoutes.home),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh Lobby',
@@ -91,6 +113,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
           IconButton(
             tooltip: 'Leave Room',
             onPressed: () async {
+              await ref.read(quizProvider.notifier).reset();
               await ref.read(roomProvider.notifier).leaveRoom();
               if (context.mounted) {
                 context.go(AppRoutes.home);
@@ -156,13 +179,23 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                                 ),
                               ],
                             ),
-                            Chip(
-                              label: Text(status.toUpperCase()),
-                              backgroundColor: status == 'waiting'
-                                  ? colorScheme.primaryContainer
-                                  : status == 'inProgress'
-                                  ? colorScheme.tertiaryContainer
-                                  : colorScheme.errorContainer,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusBg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                status.toUpperCase(),
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: statusFg,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -172,6 +205,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: colorScheme.outlineVariant,
+                            ),
                           ),
                           child: QrImageView(
                             data: effectiveCode,
@@ -192,16 +228,28 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 ),
                 if (roomState.errorMessage != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    roomState.errorMessage!,
-                    style: TextStyle(color: colorScheme.error),
+                  Card(
+                    color: quizoraColors.wrongContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        roomState.errorMessage!,
+                        style: TextStyle(color: quizoraColors.wrong),
+                      ),
+                    ),
                   ),
                 ],
                 if (quizState.errorMessage != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    quizState.errorMessage!,
-                    style: TextStyle(color: colorScheme.error),
+                  Card(
+                    color: quizoraColors.wrongContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        quizState.errorMessage!,
+                        style: TextStyle(color: quizoraColors.wrong),
+                      ),
+                    ),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -265,15 +313,23 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         leading: CircleAvatar(
+                          backgroundColor: colorScheme.primaryContainer,
+                          foregroundColor: colorScheme.onPrimaryContainer,
                           child: Text(
                             p.displayName.isNotEmpty
                                 ? p.displayName[0].toUpperCase()
                                 : '?',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),
                         title: Text(p.displayName),
                         subtitle: Text(
                           p.isConnected ? 'Connected' : 'Disconnected',
+                          style: TextStyle(
+                            color: p.isConnected
+                                ? quizoraColors.correct
+                                : colorScheme.onSurfaceVariant,
+                          ),
                         ),
                         trailing: p.isHost
                             ? Chip(
@@ -287,14 +343,15 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 if (roomState.isHost) ...[
                   const SizedBox(height: 20),
                   OutlinedButton.icon(
-                    onPressed:
-                        roomState.isLoading ||
-                            quizState.isActionInProgress ||
-                            status != 'waiting'
+                    onPressed: isBusy || status != 'waiting'
                         ? null
                         : () => context.go('${AppRoutes.genre}/$effectiveCode'),
                     icon: const Icon(Icons.category_rounded),
-                    label: const Text('Select Quiz Genre'),
+                    label: Text(
+                      hasSelectedGenre
+                          ? 'Change Quiz Genre'
+                          : 'Select Quiz Genre',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   FilledButton.icon(
@@ -317,14 +374,21 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                               );
                             }
                           },
-                    icon: quizState.isActionInProgress
+                    icon: quizState.isStartingQuiz
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Start Quiz Room'),
+                    label: Text(
+                      quizState.isStartingQuiz
+                          ? 'Starting Quiz...'
+                          : 'Start Quiz Room',
+                    ),
                   ),
                   if (status == 'waiting' && !hasSelectedGenre) ...[
                     const SizedBox(height: 6),
@@ -338,7 +402,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   ],
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
-                    onPressed: roomState.isLoading || status == 'ended'
+                    onPressed: isBusy || status == 'ended'
                         ? null
                         : () => ref.read(roomProvider.notifier).endRoom(),
                     icon: const Icon(Icons.stop_circle_outlined),

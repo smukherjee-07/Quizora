@@ -12,6 +12,8 @@ class QuizState {
     this.currentQuestion,
     this.playerProgress,
     this.selectedGenre,
+    this.difficulty = 'medium',
+    this.customContext = '',
     this.questionCount = 5,
     this.timePerQuestionSeconds = 20,
     this.remainingSeconds = 0,
@@ -19,6 +21,8 @@ class QuizState {
     this.isLoadingGenres = false,
     this.isLoading = false,
     this.isActionInProgress = false,
+    this.isSavingGenre = false,
+    this.isStartingQuiz = false,
     this.isLoadingPlayerProgress = false,
     this.errorMessage,
     this.subscribedRoomId,
@@ -34,6 +38,8 @@ class QuizState {
   final PlayerQuizState? playerProgress;
 
   final String? selectedGenre;
+  final String difficulty;
+  final String customContext;
   final int questionCount;
   final int timePerQuestionSeconds;
   final int remainingSeconds;
@@ -41,6 +47,8 @@ class QuizState {
   final bool isLoadingGenres;
   final bool isLoading;
   final bool isActionInProgress;
+  final bool isSavingGenre;
+  final bool isStartingQuiz;
   final bool isLoadingPlayerProgress;
   final String? errorMessage;
   final int? subscribedRoomId;
@@ -78,6 +86,8 @@ class QuizState {
     Question? currentQuestion,
     PlayerQuizState? playerProgress,
     String? selectedGenre,
+    String? difficulty,
+    String? customContext,
     int? questionCount,
     int? timePerQuestionSeconds,
     int? remainingSeconds,
@@ -85,6 +95,8 @@ class QuizState {
     bool? isLoadingGenres,
     bool? isLoading,
     bool? isActionInProgress,
+    bool? isSavingGenre,
+    bool? isStartingQuiz,
     bool? isLoadingPlayerProgress,
     String? errorMessage,
     int? subscribedRoomId,
@@ -104,6 +116,8 @@ class QuizState {
           ? null
           : (playerProgress ?? this.playerProgress),
       selectedGenre: selectedGenre ?? this.selectedGenre,
+      difficulty: difficulty ?? this.difficulty,
+      customContext: customContext ?? this.customContext,
       questionCount: questionCount ?? this.questionCount,
       timePerQuestionSeconds:
           timePerQuestionSeconds ?? this.timePerQuestionSeconds,
@@ -113,6 +127,8 @@ class QuizState {
       isLoadingGenres: isLoadingGenres ?? this.isLoadingGenres,
       isLoading: isLoading ?? this.isLoading,
       isActionInProgress: isActionInProgress ?? this.isActionInProgress,
+      isSavingGenre: isSavingGenre ?? this.isSavingGenre,
+      isStartingQuiz: isStartingQuiz ?? this.isStartingQuiz,
       isLoadingPlayerProgress:
           isLoadingPlayerProgress ?? this.isLoadingPlayerProgress,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -283,6 +299,14 @@ class QuizNotifier extends StateNotifier<QuizState> {
     state = state.copyWith(selectedGenre: genre, clearError: true);
   }
 
+  void setDraftDifficulty(String difficulty) {
+    state = state.copyWith(difficulty: difficulty, clearError: true);
+  }
+
+  void setDraftCustomContext(String customContext) {
+    state = state.copyWith(customContext: customContext, clearError: true);
+  }
+
   void setDraftQuestionCount(int count) {
     state = state.copyWith(questionCount: count, clearError: true);
   }
@@ -300,22 +324,42 @@ class QuizNotifier extends StateNotifier<QuizState> {
     required String genre,
     int? questionCount,
     int? timePerQuestionSeconds,
+    String? difficulty,
+    String? customContext,
   }) async {
     if (hostToken.isEmpty) {
       state = state.copyWith(errorMessage: 'Only the host can select a genre.');
       return false;
     }
 
-    state = state.copyWith(isActionInProgress: true, clearError: true);
+    final cleanedGenre = genre.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleanedGenre.length < 2 || cleanedGenre.length > 60) {
+      state = state.copyWith(
+        errorMessage: 'Enter a genre or topic between 2 and 60 characters.',
+      );
+      return false;
+    }
+
+    final rawContext = (customContext ?? state.customContext).trim();
+    final safeContext = rawContext.isEmpty ? null : rawContext;
+    final resolvedDifficulty = difficulty ?? state.difficulty;
+
+    state = state.copyWith(
+      isActionInProgress: true,
+      isSavingGenre: true,
+      clearError: true,
+    );
 
     try {
       final quiz = await client.quiz.selectGenre(
         roomId,
         hostToken,
-        genre,
+        cleanedGenre,
         questionCount: questionCount ?? state.questionCount,
         timePerQuestionSeconds:
             timePerQuestionSeconds ?? state.timePerQuestionSeconds,
+        difficulty: resolvedDifficulty,
+        customContext: safeContext,
       );
 
       _ensureSubscribed(roomId);
@@ -325,11 +369,14 @@ class QuizNotifier extends StateNotifier<QuizState> {
         clearQuestion: true,
         clearPlayerProgress: true,
         selectedGenre: quiz.genre,
+        difficulty: resolvedDifficulty,
+        customContext: rawContext,
         questionCount: quiz.totalQuestions,
         timePerQuestionSeconds: quiz.timePerQuestionSeconds,
         remainingSeconds: 0,
         playerRemainingSeconds: 0,
         isActionInProgress: false,
+        isSavingGenre: false,
       );
 
       _stopCountdownTimer();
@@ -338,6 +385,7 @@ class QuizNotifier extends StateNotifier<QuizState> {
     } catch (e) {
       state = state.copyWith(
         isActionInProgress: false,
+        isSavingGenre: false,
         errorMessage: 'Failed to save genre: $e',
       );
       return false;
@@ -353,7 +401,11 @@ class QuizNotifier extends StateNotifier<QuizState> {
       return false;
     }
 
-    state = state.copyWith(isActionInProgress: true, clearError: true);
+    state = state.copyWith(
+      isActionInProgress: true,
+      isStartingQuiz: true,
+      clearError: true,
+    );
 
     try {
       final quiz = await client.quiz.startQuiz(roomId, hostToken);
@@ -367,6 +419,7 @@ class QuizNotifier extends StateNotifier<QuizState> {
         clearQuestion: question == null,
         clearPlayerProgress: true,
         isActionInProgress: false,
+        isStartingQuiz: false,
       );
 
       _syncCountdownTimer(quiz);
@@ -374,6 +427,7 @@ class QuizNotifier extends StateNotifier<QuizState> {
     } catch (e) {
       state = state.copyWith(
         isActionInProgress: false,
+        isStartingQuiz: false,
         errorMessage: 'Failed to start quiz: $e',
       );
       return false;
