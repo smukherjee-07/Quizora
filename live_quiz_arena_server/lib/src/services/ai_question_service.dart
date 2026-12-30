@@ -1,4 +1,5 @@
-﻿import 'dart:convert';
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -25,8 +26,14 @@ class AiQuestionService {
   static const int _maxContextLength = 300;
   static const int _maxRetriesPerModel = 1;
   static const Duration _retryBaseDelay = Duration(milliseconds: 600);
-  static const Duration _connectionTimeout = Duration(seconds: 12);
+  static const Duration _connectionTimeout = Duration(seconds: 8);
   static const Duration _responseTimeout = Duration(seconds: 22);
+
+  /// Hard wall-clock cap for all candidate models and retries combined so the
+  /// server always returns (AI or fallback) comfortably inside the Flutter
+  /// client's 60-second `connectionTimeout`.
+  static const Duration _overallBudget = Duration(seconds: 45);
+  static const Duration _minAttemptBudget = Duration(seconds: 2);
 
   final Random _random = Random.secure();
 
@@ -76,20 +83,40 @@ class AiQuestionService {
       },
     });
 
+    final budgetWatch = Stopwatch()..start();
+    var budgetExhausted = false;
+
     for (final model in _candidateModels) {
+      if (budgetExhausted) break;
       final uri = Uri.parse(
         'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
       );
 
       for (var attempt = 0; attempt <= _maxRetriesPerModel; attempt++) {
-        final client = HttpClient()..connectionTimeout = _connectionTimeout;
+        final remaining = _overallBudget - budgetWatch.elapsed;
+        if (remaining <= _minAttemptBudget) {
+          _logDiagnostic(
+            'Overall Gemini budget (${_overallBudget.inSeconds}s) reached for roomId=$roomId genre="$cleanGenre"; stopping retries.',
+          );
+          budgetExhausted = true;
+          break;
+        }
+
+        final attemptTimeout = remaining < _responseTimeout
+            ? remaining
+            : _responseTimeout;
+        final connectTimeout = remaining < _connectionTimeout
+            ? remaining
+            : _connectionTimeout;
+
+        final client = HttpClient()..connectionTimeout = connectTimeout;
         try {
           final request = await client.postUrl(uri);
           request.headers.contentType = ContentType.json;
           request.headers.set('x-goog-api-key', apiKey);
           request.write(requestBody);
 
-          final response = await request.close().timeout(_responseTimeout);
+          final response = await request.close().timeout(attemptTimeout);
           final body = await response.transform(utf8.decoder).join();
 
           if (response.statusCode == 200) {
@@ -113,11 +140,22 @@ class AiQuestionService {
 
           if (isTransient && attempt < _maxRetriesPerModel) {
             final jitterMs = _random.nextInt(250);
-            await Future<void>.delayed(
-              _retryBaseDelay * (attempt + 1) + Duration(milliseconds: jitterMs),
-            );
+            final delay =
+                _retryBaseDelay * (attempt + 1) +
+                Duration(milliseconds: jitterMs);
+            final leftAfterAttempt = _overallBudget - budgetWatch.elapsed;
+            if (leftAfterAttempt <= delay + _minAttemptBudget) {
+              budgetExhausted = true;
+              break;
+            }
+            await Future<void>.delayed(delay);
             continue;
           }
+          break;
+        } on TimeoutException {
+          _logDiagnostic(
+            'Gemini request timed out after ${attemptTimeout.inSeconds}s model=$model for roomId=$roomId.',
+          );
           break;
         } on SocketException {
           _logDiagnostic(

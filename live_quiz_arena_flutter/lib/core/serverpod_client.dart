@@ -14,6 +14,8 @@ void initializeServerpodClient() {
     defaultValue: 'http://localhost:8080/',
   );
 
-  client = Client(serverUrl)
-    ..connectivityMonitor = FlutterConnectivityMonitor();
+  client = Client(
+    serverUrl,
+    connectionTimeout: const Duration(seconds: 60),
+  )..connectivityMonitor = FlutterConnectivityMonitor();
 }

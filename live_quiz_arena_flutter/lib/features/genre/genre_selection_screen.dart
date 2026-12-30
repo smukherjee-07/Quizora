@@ -40,6 +40,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
   final _customGenreController = TextEditingController();
   final _contextController = TextEditingController();
   bool _controllersInitialized = false;
+  bool _isSubmittingSave = false;
 
   @override
   void initState() {
@@ -124,7 +125,10 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
     final roomStatus = room?.status ?? 'waiting';
     final canEditGenre =
         isHost && roomStatus == 'waiting' && !quizState.isQuizInProgress;
-    final isBusy = quizState.isActionInProgress || quizState.isSavingGenre;
+    final isBusy =
+        _isSubmittingSave ||
+        quizState.isActionInProgress ||
+        quizState.isSavingGenre;
 
     final customText = _customGenreController.text.trim();
     final customError = _validateGenre(customText);
@@ -216,7 +220,7 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                   effectiveGenre: effectiveGenre,
                   canSave: canSave,
                   isBusy: isBusy,
-                  isSaving: quizState.isSavingGenre,
+                  isSaving: _isSubmittingSave || quizState.isSavingGenre,
                 ),
             ],
           ),
@@ -591,20 +595,53 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                 onPressed: !canSave
                     ? null
                     : () async {
-                        final ok = await ref
-                            .read(quizProvider.notifier)
-                            .selectGenre(
-                              roomId: roomId,
-                              hostToken: hostToken,
-                              genre: effectiveGenre,
-                              customContext: _contextController.text,
-                            );
-                        if (!ok || !mounted) return;
-                        await ref.read(roomProvider.notifier).refreshLobby();
-                        if (!context.mounted) return;
-                        (widget.onGenreSaved ?? widget.onBackToLobby)?.call();
+                        if (_isSubmittingSave) return;
+                        setState(() => _isSubmittingSave = true);
+                        try {
+                          final ok = await ref
+                              .read(quizProvider.notifier)
+                              .selectGenre(
+                                roomId: roomId,
+                                hostToken: hostToken,
+                                genre: effectiveGenre,
+                                customContext: _contextController.text,
+                              );
+                          if (!ok || !mounted) return;
+                          await ref.read(roomProvider.notifier).refreshLobby();
+                          if (!context.mounted) return;
+                          (widget.onGenreSaved ?? widget.onBackToLobby)?.call();
+                        } finally {
+                          if (mounted) {
+                            setState(() => _isSubmittingSave = false);
+                          }
+                        }
                       },
               );
+
+              final statusBanner = !isSaving
+                  ? null
+                  : const Padding(
+                      padding: EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          LinearProgressIndicator(
+                            color: AppTheme.selectPeriwinkle,
+                            backgroundColor: AppTheme.arenaCardSubtle,
+                          ),
+                          SizedBox(height: 6),
+                          Text(
+                            'Generating questions with Gemini AI... Please wait (up to 45s).',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppTheme.textMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
 
               final backBtn = widget.onBackToLobby == null
                   ? null
@@ -617,22 +654,36 @@ class _GenreSelectionScreenState extends ConsumerState<GenreSelectionScreen> {
                       label: const Text('Back to Lobby'),
                     );
 
-              if (backBtn == null) return primaryBtn;
+              if (backBtn == null) {
+                return statusBanner == null
+                    ? primaryBtn
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [statusBanner, primaryBtn],
+                      );
+              }
               if (compact) {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    ?statusBanner,
                     primaryBtn,
                     const SizedBox(height: 8),
                     backBtn,
                   ],
                 );
               }
-              return Row(
+              return Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  backBtn,
-                  const SizedBox(width: 12),
-                  Expanded(child: primaryBtn),
+                  ?statusBanner,
+                  Row(
+                    children: [
+                      backBtn,
+                      const SizedBox(width: 12),
+                      Expanded(child: primaryBtn),
+                    ],
+                  ),
                 ],
               );
             },
