@@ -49,6 +49,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             roomCode: roomCode,
             onGenreSaved: () => context.go('${AppRoutes.lobby}/$roomCode'),
             onBackToLobby: () => context.go('${AppRoutes.lobby}/$roomCode'),
+            onBackToHome: () => context.go(AppRoutes.home),
           );
         },
       ),
@@ -59,7 +60,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final roomCode = state.pathParameters['roomCode'] ?? '';
           return QuestionScreen(
             roomCode: roomCode,
-            onBackToLobby: () => context.go('${AppRoutes.lobby}/$roomCode'),
+            onBackToHome: () => context.go(AppRoutes.home),
           );
         },
       ),

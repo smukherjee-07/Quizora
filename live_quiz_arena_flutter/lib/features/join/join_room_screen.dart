@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/app_router.dart';
+import '../../core/app_theme.dart';
+import '../../core/quizora_widgets.dart';
 import '../../providers/room_provider.dart';
 
 class JoinRoomScreen extends ConsumerStatefulWidget {
@@ -56,34 +58,64 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final roomState = ref.watch(roomProvider);
-    final colorScheme = Theme.of(context).colorScheme;
+    final quizoraColors = context.quizoraColors;
 
     return Scaffold(
+      backgroundColor: AppTheme.arenaCanvas,
       appBar: AppBar(
-        title: const Text('Join Room'),
+        title: const QuizoraLogoMark(title: 'Join Room'),
+        leading: IconButton(
+          tooltip: 'Back to Home',
+          onPressed: () => context.go(AppRoutes.home),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
       ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+              constraints: const BoxConstraints(maxWidth: 460),
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(24),
                   child: Form(
                     key: _formKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        const Text(
+                          'Enter Room Details',
+                          style: TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Type the 6-character code shared by your host.',
+                          style: TextStyle(
+                            color: AppTheme.textMuted,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
                         TextFormField(
                           controller: _roomCodeController,
                           textCapitalization: TextCapitalization.characters,
                           maxLength: 6,
+                          style: const TextStyle(
+                            letterSpacing: 2.4,
+                            fontWeight: FontWeight.w600,
+                          ),
                           decoration: const InputDecoration(
                             labelText: 'Room Code',
                             hintText: 'e.g. A7K9P2',
-                            prefixIcon: Icon(Icons.tag_rounded),
+                            prefixIcon: Icon(
+                              Icons.tag_rounded,
+                              color: AppTheme.textMuted,
+                            ),
                             counterText: '',
                           ),
                           validator: (value) {
@@ -101,7 +133,10 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Your Display Name',
                             hintText: 'e.g. Jordan',
-                            prefixIcon: Icon(Icons.person_outline),
+                            prefixIcon: Icon(
+                              Icons.person_outline_rounded,
+                              color: AppTheme.textMuted,
+                            ),
                           ),
                           validator: (value) {
                             final trimmed = value?.trim() ?? '';
@@ -114,28 +149,34 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
                         ),
                         if (roomState.errorMessage != null) ...[
                           const SizedBox(height: 12),
-                          Text(
-                            roomState.errorMessage!,
-                            style: TextStyle(color: colorScheme.error),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: quizoraColors.wrongContainer,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: quizoraColors.wrongBorder,
+                              ),
+                            ),
+                            child: Text(
+                              roomState.errorMessage!,
+                              style: TextStyle(
+                                color: quizoraColors.wrong,
+                                fontSize: 13,
+                              ),
+                            ),
                           ),
                         ],
-                        const SizedBox(height: 20),
-                        FilledButton.icon(
+                        const SizedBox(height: 22),
+                        CoralGradientButton(
+                          label: roomState.isLoading
+                              ? 'Joining...'
+                              : 'Join Lobby',
+                          icon: Icons.login_rounded,
+                          isLoading: roomState.isLoading,
                           onPressed: roomState.isLoading
                               ? null
                               : _handleJoinRoom,
-                          icon: roomState.isLoading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.login_rounded),
-                          label: Text(
-                            roomState.isLoading ? 'Joining...' : 'Join Lobby',
-                          ),
                         ),
                       ],
                     ),

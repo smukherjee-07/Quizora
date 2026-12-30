@@ -157,6 +157,10 @@ class AnswerNotifier extends StateNotifier<AnswerState> {
   void clearError() {
     state = state.copyWith(clearError: true);
   }
+
+  void reset() {
+    state = const AnswerState();
+  }
 }
 
 final answerProvider = StateNotifierProvider<AnswerNotifier, AnswerState>((

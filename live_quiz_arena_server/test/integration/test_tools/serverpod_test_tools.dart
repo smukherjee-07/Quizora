@@ -370,6 +370,8 @@ class _QuizEndpoint {
     String genre, {
     required int questionCount,
     required int timePerQuestionSeconds,
+    required String difficulty,
+    String? customContext,
   }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
@@ -388,6 +390,8 @@ class _QuizEndpoint {
             'genre': genre,
             'questionCount': questionCount,
             'timePerQuestionSeconds': timePerQuestionSeconds,
+            'difficulty': difficulty,
+            'customContext': customContext,
           }),
           serializationManager: _serializationManager,
         );

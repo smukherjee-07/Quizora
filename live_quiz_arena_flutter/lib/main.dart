@@ -26,9 +26,9 @@ class QuizoraApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Quizora',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
+      theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.system,
+      themeMode: ThemeMode.dark,
       routerConfig: router,
     );
   }

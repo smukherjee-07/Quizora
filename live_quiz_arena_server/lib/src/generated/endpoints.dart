@@ -214,6 +214,16 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<int>(),
               nullable: false,
             ),
+            'difficulty': _is.ParameterDescription(
+              name: 'difficulty',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'customContext': _is.ParameterDescription(
+              name: 'customContext',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -227,6 +237,8 @@ class Endpoints extends _is.EndpointDispatch {
                     params['genre'],
                     questionCount: params['questionCount'],
                     timePerQuestionSeconds: params['timePerQuestionSeconds'],
+                    difficulty: params['difficulty'],
+                    customContext: params['customContext'],
                   ),
         ),
         'startQuiz': _is.MethodConnector(
