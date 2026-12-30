@@ -237,8 +237,11 @@ class QuestionBank {
     return List<QuestionTemplate>.unmodifiable(questions.take(limit).toList());
   }
 
-  /// Returns shuffled fallback questions for either a preset genre or a custom
-  /// topic with no dedicated static bucket.
+  /// Returns shuffled fallback questions strictly for a preset genre
+  /// (`science`, `technology`, or `history`).
+  ///
+  /// Custom genres have no static bucket and return an empty list so unrelated
+  /// questions from other genres are never substituted.
   static List<QuestionTemplate> getFallbackQuestions({
     required String genre,
     required int limit,
@@ -248,36 +251,14 @@ class QuestionBank {
       throw ArgumentError('Question count must be at least 1.');
     }
 
-    final random = seed != null ? Random(seed) : Random.secure();
     final normalized = normalizeGenre(genre);
     final exactBucket = _bank[normalized];
-
-    final pool = <QuestionTemplate>[];
-    final seenPrompts = <String>{};
-
-    void addShuffled(Iterable<QuestionTemplate> items) {
-      final copy = List<QuestionTemplate>.from(items)..shuffle(random);
-      for (final item in copy) {
-        if (seenPrompts.add(item.prompt.toLowerCase())) {
-          pool.add(item);
-        }
-      }
+    if (exactBucket == null) {
+      return const [];
     }
 
-    if (exactBucket != null) {
-      addShuffled(exactBucket);
-      if (pool.length < limit) {
-        for (final entry in _bank.entries) {
-          if (entry.key == normalized) continue;
-          addShuffled(entry.value);
-        }
-      }
-    } else {
-      addShuffled(_bank.values.expand((list) => list));
-    }
-
-    return List<QuestionTemplate>.unmodifiable(
-      pool.take(limit).toList(),
-    );
+    final random = seed != null ? Random(seed) : Random.secure();
+    final copy = List<QuestionTemplate>.from(exactBucket)..shuffle(random);
+    return List<QuestionTemplate>.unmodifiable(copy.take(limit).toList());
   }
 }

@@ -31,6 +31,89 @@ class QuizService {
   static const String defaultDifficulty = 'medium';
   static const int maxCustomContextLength = 300;
   static const Set<String> allowedDifficulties = {'easy', 'medium', 'hard'};
+  static const String generationFailedMessage =
+      "Couldn't generate questions, please try again";
+
+  /// Combines validated Gemini drafts with optional preset-only fallback
+  /// questions.
+  ///
+  /// For custom genres (anything outside `science`, `technology`, `history`),
+  /// static fallback is never used: if fewer than [requestedCount] unique AI
+  /// questions are returned, throws [StateError] with [generationFailedMessage]
+  /// so nothing is saved to the database.
+  static List<
+    ({
+      String prompt,
+      List<String> options,
+      int correctOptionIndex,
+      String explanation,
+      int points,
+      String source,
+    })
+  >
+  resolveQuestions({
+    required String genre,
+    required int requestedCount,
+    required List<AiQuestionDraft> aiDrafts,
+    required List<QuestionTemplate> fallbackTemplates,
+  }) {
+    final isPreset = QuestionBank.hasGenre(genre);
+    final normalizedGenre = QuestionBank.normalizeGenre(genre);
+    final resolved =
+        <
+          ({
+            String prompt,
+            List<String> options,
+            int correctOptionIndex,
+            String explanation,
+            int points,
+            String source,
+          })
+        >[];
+    final seenPrompts = <String>{};
+
+    for (final draft in aiDrafts) {
+      if (resolved.length >= requestedCount) break;
+      if (seenPrompts.add(draft.prompt.toLowerCase())) {
+        resolved.add((
+          prompt: draft.prompt,
+          options: draft.options,
+          correctOptionIndex: draft.correctOptionIndex,
+          explanation: draft.explanation,
+          points: 100,
+          source: 'gemini',
+        ));
+      }
+    }
+
+    if (!isPreset) {
+      if (resolved.length < requestedCount) {
+        throw StateError(generationFailedMessage);
+      }
+      return resolved;
+    }
+
+    for (final tpl in fallbackTemplates) {
+      if (resolved.length >= requestedCount) break;
+      if (QuestionBank.normalizeGenre(tpl.genre) != normalizedGenre) continue;
+      if (seenPrompts.add(tpl.prompt.toLowerCase())) {
+        resolved.add((
+          prompt: tpl.prompt,
+          options: tpl.options,
+          correctOptionIndex: tpl.correctOptionIndex,
+          explanation: tpl.explanation,
+          points: tpl.points,
+          source: tpl.source,
+        ));
+      }
+    }
+
+    if (resolved.isEmpty) {
+      throw StateError(generationFailedMessage);
+    }
+
+    return resolved;
+  }
 
   final Random _random = Random.secure();
 
@@ -132,56 +215,20 @@ class QuizService {
       customContext: safeContext,
     );
 
-    final fallbackTemplates = QuestionBank.getFallbackQuestions(
+    final fallbackTemplates = QuestionBank.hasGenre(storedGenre)
+        ? QuestionBank.getFallbackQuestions(
+            genre: storedGenre,
+            limit: questionCount,
+            seed: seed,
+          )
+        : const <QuestionTemplate>[];
+
+    final resolvedQuestions = resolveQuestions(
       genre: storedGenre,
-      limit: questionCount,
-      seed: seed,
+      requestedCount: questionCount,
+      aiDrafts: aiDrafts,
+      fallbackTemplates: fallbackTemplates,
     );
-
-    final resolvedQuestions =
-        <
-          ({
-            String prompt,
-            List<String> options,
-            int correctOptionIndex,
-            String explanation,
-            int points,
-            String source,
-          })
-        >[];
-    final seenPrompts = <String>{};
-
-    for (final draft in aiDrafts) {
-      if (resolvedQuestions.length >= questionCount) break;
-      if (seenPrompts.add(draft.prompt.toLowerCase())) {
-        resolvedQuestions.add((
-          prompt: draft.prompt,
-          options: draft.options,
-          correctOptionIndex: draft.correctOptionIndex,
-          explanation: draft.explanation,
-          points: 100,
-          source: 'gemini',
-        ));
-      }
-    }
-
-    for (final tpl in fallbackTemplates) {
-      if (resolvedQuestions.length >= questionCount) break;
-      if (seenPrompts.add(tpl.prompt.toLowerCase())) {
-        resolvedQuestions.add((
-          prompt: tpl.prompt,
-          options: tpl.options,
-          correctOptionIndex: tpl.correctOptionIndex,
-          explanation: tpl.explanation,
-          points: tpl.points,
-          source: tpl.source,
-        ));
-      }
-    }
-
-    if (resolvedQuestions.isEmpty) {
-      throw StateError('Unable to prepare questions for "$storedGenre".');
-    }
 
     final now = DateTime.now().toUtc();
 

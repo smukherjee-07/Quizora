@@ -395,10 +395,22 @@ class QuizNotifier extends StateNotifier<QuizState> {
       _stopPlayerCountdownTimer();
       return true;
     } catch (e) {
+      final raw = e.toString();
+      final isCustomGenre = !state.genres.any(
+        (g) => g.toLowerCase() == cleanedGenre.toLowerCase(),
+      );
+      final isServerGenerationError =
+          raw.contains("Couldn't generate questions") ||
+          (isCustomGenre &&
+              (raw.contains('Internal Server Error') ||
+                  raw.contains('statusCode = 500')));
+      final friendly = isServerGenerationError
+          ? "Couldn't generate questions, please try again"
+          : 'Failed to save genre: $e';
       state = state.copyWith(
         isActionInProgress: false,
         isSavingGenre: false,
-        errorMessage: 'Failed to save genre: $e',
+        errorMessage: friendly,
       );
       return false;
     }
